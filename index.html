@@ -4516,6 +4516,14 @@
         if (isAuthErrorMessage(msg)) {
           lastGasNeedsAuth = true;
         }
+        const isSilentAuthPrompt = preUnlock && !manual && !authPasscode && lastGasNeedsAuth;
+        if (isSilentAuthPrompt) {
+          // 起動直後の未入力状態で認証エラーが出た場合は、赤いエラーやパネル展開を出さず通常の入力待ちにする
+          state.lastSyncError = '';
+          safeUpdateSyncPill('local', 'パス入力待ち');
+          setLockSyncStatus('', '');
+          return { ok: false, needsAuth: true, error: msg };
+        }
         state.lastSyncError = msg;
         safePersistState();
         safeUpdateSyncPill('err', '読込エラー');
