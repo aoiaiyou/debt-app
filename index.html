@@ -908,6 +908,26 @@
     }
     .lock-sync-status.ok { color: #0e7c52; font-weight: 700; }
     .lock-sync-status.err { color: #be123c; font-weight: 700; }
+    .lock-diag-link {
+      display: inline-block;
+      margin-top: 6px;
+      font-size: 0.71rem;
+      font-weight: 800;
+      color: var(--lav);
+      text-decoration: underline;
+      text-underline-offset: 2px;
+      word-break: break-all;
+    }
+    .gas-help-box {
+      margin-top: 8px;
+      padding: 8px 10px;
+      border-radius: 12px;
+      background: #fff;
+      border: 1px dashed #e7c2d7;
+      font-size: 0.67rem;
+      color: var(--text-sub);
+      line-height: 1.5;
+    }
     .lock-text-wrap {
       display: none;
       margin: 14px 0 8px;
@@ -1128,6 +1148,7 @@
       <div style="font-weight:800; font-size:1.1rem; color:var(--pink-dark); margin-top:4px;">まいにち応援♡返済ダイヤリー</div>
       <div class="muted" id="lockSubtitle" style="margin-top:4px;">4けたのパスコードを入れてね（初期: 1234）</div>
       <div class="lock-sync-status" id="lockSyncStatus"></div>
+      <a href="#" target="_blank" rel="noopener" class="lock-diag-link" id="lockGasDiagLink" style="display:none;">↗️ GAS URLを別タブで直接開いて原因を確認</a>
       <div class="pin-dots" id="pinDots">
         <div class="pin-dot"></div>
         <div class="pin-dot"></div>
@@ -1166,6 +1187,13 @@
           <button type="button" class="btn btn-ghost btn-sm" id="lockUseTextToggleBtn">文字入力切替</button>
         </div>
         <div class="lock-sync-status" id="lockGasMsg" style="margin-top:6px;"></div>
+        <a href="#" target="_blank" rel="noopener" class="lock-diag-link" id="lockGasOpenLink" style="display:none;">↗️ このGAS URLを別タブで直接開く</a>
+        <div class="gas-help-box">
+          開いた別タブが…<br>
+          ・<strong>Googleログイン画面</strong> → デプロイ権限が「全員」ではありません<br>
+          ・<strong>赤いエラー画面</strong> → GAS側のコード／権限承認エラーです<br>
+          ・<strong>JSON文字（{"ok":...}）</strong> → GAS側は正常です（プレビュー枠や拡張機能で制限されています）
+        </div>
       </div>
     </div>
   </div>
@@ -1526,6 +1554,7 @@
           <button type="button" class="btn btn-lav btn-sm" id="gasPushBtn">☁️ 今すぐ保存送信</button>
           <button type="button" class="btn btn-mint btn-sm" id="gasPullBtn">📥 クラウドから読込</button>
           <button type="button" class="btn btn-ghost btn-sm" id="copyGasCodeBtn">📋 推奨GASコードをコピー</button>
+          <a href="#" target="_blank" rel="noopener" class="btn btn-ghost btn-sm" id="openGasDirectBtn" style="display:none;">↗️ URLを直接開く</a>
         </div>
         <div class="muted" id="gasStatusNote" style="margin-top:8px; background:#f8f3fa; padding:8px 10px; border-radius:12px;"></div>
         <div class="muted" style="margin-top:5px; font-size:0.68rem;">
@@ -1650,8 +1679,11 @@
         banner.classList.add('show');
       } catch (_) {}
     }
+    let activeJsonpCount = 0;
     window.addEventListener('error', (ev) => {
       const msg = ev && ev.message ? ev.message : 'Script error';
+      // JSONPフォールバック試行中に外部スクリプト由来の汎用エラーが出た場合は通知を抑止
+      if (activeJsonpCount > 0 && /Script error/i.test(msg)) return;
       showErrBanner('[エラー] ' + msg);
     });
     window.addEventListener('unhandledrejection', (ev) => {
@@ -1671,9 +1703,16 @@
       "  return DriveApp.createFile(FILE_NAME, '{}', MimeType.PLAIN_TEXT);",
       "}",
       "",
-      "function jsonOut_(obj) {",
+      "function jsonOut_(obj, e) {",
+      "  const jsonStr = JSON.stringify(obj);",
+      "  const cb = (e && e.parameter && e.parameter.callback) ? String(e.parameter.callback) : '';",
+      "  if (/^[a-zA-Z0-9_.$]{1,64}$/.test(cb)) {",
+      "    return ContentService",
+      "      .createTextOutput(cb + '(' + jsonStr + ');')",
+      "      .setMimeType(ContentService.MimeType.JAVASCRIPT);",
+      "  }",
       "  return ContentService",
-      "    .createTextOutput(JSON.stringify(obj))",
+      "    .createTextOutput(jsonStr)",
       "    .setMimeType(ContentService.MimeType.JSON);",
       "}",
       "",
@@ -1681,14 +1720,14 @@
       "  try {",
       "    const action = (e && e.parameter && e.parameter.action) ? String(e.parameter.action) : 'load';",
       "    if (action === 'ping') {",
-      "      return jsonOut_({ ok: true, status: 'pong', time: new Date().toISOString() });",
+      "      return jsonOut_({ ok: true, status: 'pong', time: new Date().toISOString() }, e);",
       "    }",
-      "    const raw = getOrCreateFile_().getBlob().getDataAsString('UTF-8') || '{}';",
+      "    const raw = (getOrCreateFile_().getBlob().getDataAsString('UTF-8') || '').trim() || '{}';",
       "    const payload = JSON.parse(raw);",
-      "    const pass = (payload && payload.passcode) ? String(payload.passcode) : '';",
-      "    return jsonOut_({ ok: true, passcode: pass, payload: payload });",
+      "    const pass = (payload && payload.passcode) ? String(payload.passcode) : ((payload && payload.settings && payload.settings.passcode) ? String(payload.settings.passcode) : '');",
+      "    return jsonOut_({ ok: true, passcode: pass, payload: payload }, e);",
       "  } catch (err) {",
-      "    return jsonOut_({ ok: false, error: String(err) });",
+      "    return jsonOut_({ ok: false, error: String(err) }, e);",
       "  }",
       "}",
       "",
@@ -1696,11 +1735,13 @@
       "  const lock = LockService.getScriptLock();",
       "  try {",
       "    if (!lock.tryLock(5000)) return jsonOut_({ ok: false, error: 'busy: 別の保存が実行中です' });",
-      "    const body = JSON.parse((e && e.postData && e.postData.contents) ? e.postData.contents : '{}');",
+      "    const rawBody = (e && e.postData && e.postData.contents) ? String(e.postData.contents).trim() : '';",
+      "    const body = rawBody ? JSON.parse(rawBody) : {};",
       "    if (body.action === 'load') {",
-      "      const raw = getOrCreateFile_().getBlob().getDataAsString('UTF-8') || '{}';",
+      "      const raw = (getOrCreateFile_().getBlob().getDataAsString('UTF-8') || '').trim() || '{}';",
       "      const payload = JSON.parse(raw);",
-      "      return jsonOut_({ ok: true, passcode: payload.passcode || '', payload: payload });",
+      "      const pass = (payload && payload.passcode) ? String(payload.passcode) : ((payload && payload.settings && payload.settings.passcode) ? String(payload.settings.passcode) : '');",
+      "      return jsonOut_({ ok: true, passcode: pass, payload: payload });",
       "    }",
       "    const payload = (body && body.payload && typeof body.payload === 'object') ? body.payload : body;",
       "    getOrCreateFile_().setContent(JSON.stringify(payload));",
@@ -3748,31 +3789,67 @@
         b.classList.add('show');
         document.title = `(${state.unreadCount}) 連絡があります`;
       } else {
+        b.textContent = '0';
         b.classList.remove('show');
         document.title = 'まいにち応援♡返済ダイヤリー';
       }
     }
 
-    function updateCountdownTick() {
-      const el = document.getElementById('countdownChip');
-      if (!el || !state) return;
-      const now = new Date();
-      const next = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 0, 0, 0);
-      const diff = Math.max(0, Math.floor((next.getTime() - now.getTime()) / 1000));
-      const h = Math.floor(diff / 3600);
-      const m = Math.floor((diff % 3600) / 60);
-      const s = diff % 60;
-      el.textContent = `⏰ 0:00の利息まで ${pad2(h)}:${pad2(m)}:${pad2(s)}`;
+    function safeUpdateSyncPill(cls, text) {
+      const pill = document.getElementById('syncPill');
+      const txt = document.getElementById('syncPillText');
+      if (pill) {
+        pill.className = 'sync-pill' + (cls && cls !== 'local' ? ' ' + cls : '');
+      }
+      if (txt) {
+        txt.textContent = String(text || 'ローカル保存');
+      }
+    }
 
-      if (isUnlocked) {
-        if (state.lastDate < getTodayKey(now)) {
-          processDayRollover();
-          renderAll();
-          syncBlockingOverlays();
-        } else {
-          checkScheduledReportOverdue();
-          renderHomeSacrificeStrip();
-        }
+    function renderApologyProgress(val) {
+      const targetEl = document.getElementById('apologyTarget');
+      const progEl = document.getElementById('apologyProgress');
+      const target = String((state && state.apologyTarget) || APOLOGY_TEXTS[0]);
+      const cur = String(val || '');
+      if (targetEl) {
+        const okPart = escapeHtml(target.slice(0, cur.length));
+        const remPart = escapeHtml(target.slice(cur.length));
+        targetEl.innerHTML = `<span class="ok-char">${okPart}</span>${remPart}`;
+      }
+      if (progEl) {
+        progEl.textContent = `${cur.length} / ${target.length} 文字`;
+      }
+    }
+
+    function syncBlockingOverlays() {
+      const apEl = document.getElementById('apologyOverlay');
+      const ntEl = document.getElementById('noticeOverlay');
+      if (!isUnlocked || !state) {
+        apEl?.classList.remove('open');
+        ntEl?.classList.remove('open');
+        return;
+      }
+      if (state.apologyPending) {
+        if (!state.apologyTarget) state.apologyTarget = APOLOGY_TEXTS[0];
+        const inp = document.getElementById('apologyInput');
+        renderApologyProgress(inp ? inp.value : '');
+        apEl?.classList.add('open');
+        ntEl?.classList.remove('open');
+        return;
+      }
+      apEl?.classList.remove('open');
+      if (state.pendingNotice) {
+        const dEl = document.getElementById('noticeDate');
+        const noEl = document.getElementById('noticeDocNo');
+        const tEl = document.getElementById('noticeTitle');
+        const bEl = document.getElementById('noticeBody');
+        if (dEl) dEl.textContent = toWareki(getTodayKey());
+        if (noEl) noEl.textContent = state.pendingNotice.docNo || '';
+        if (tEl) tEl.textContent = state.pendingNotice.title || '通告書';
+        if (bEl) bEl.textContent = state.pendingNotice.body || '';
+        ntEl?.classList.add('open');
+      } else {
+        ntEl?.classList.remove('open');
       }
     }
 
@@ -3789,68 +3866,123 @@
       updateUnreadBadges();
     }
 
-    // ================= 反省文・通知書オーバーレイ制御 =================
-    function renderApologyProgress(typed = '') {
-      const target = String(state.apologyTarget || APOLOGY_TEXTS[0]);
-      const targetEl = document.getElementById('apologyTarget');
-      const progEl = document.getElementById('apologyProgress');
-      if (targetEl) {
-        const okPart = escapeHtml(target.slice(0, typed.length));
-        const restPart = escapeHtml(target.slice(typed.length));
-        targetEl.innerHTML = `<span class="ok-char">${okPart}</span>${restPart}`;
+    function updateCountdownTick() {
+      const chip = document.getElementById('countdownChip');
+      if (chip) {
+        const now = new Date();
+        const nextMid = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 0, 0, 0);
+        const diffSec = Math.max(0, Math.floor((nextMid.getTime() - now.getTime()) / 1000));
+        const h = Math.floor(diffSec / 3600);
+        const m = Math.floor((diffSec % 3600) / 60);
+        const s = diffSec % 60;
+        chip.textContent = `⏰ 0:00の利息まで ${pad2(h)}:${pad2(m)}:${pad2(s)}`;
       }
-      if (progEl) progEl.textContent = `${typed.length} / ${target.length} 文字`;
-    }
-
-    function syncBlockingOverlays() {
-      const apOv = document.getElementById('apologyOverlay');
-      const ntOv = document.getElementById('noticeOverlay');
-      if (!isUnlocked) {
-        apOv?.classList.remove('open');
-        ntOv?.classList.remove('open');
-        return;
-      }
-      if (state.apologyPending) {
-        ntOv?.classList.remove('open');
-        if (!state.apologyTarget) state.apologyTarget = drawFromDeck('apology', APOLOGY_TEXTS);
-        const inp = document.getElementById('apologyInput');
-        if (inp && !apOv.classList.contains('open')) {
-          inp.value = '';
-          document.getElementById('apologyMsg').textContent = '';
-          renderApologyProgress('');
+      if (isUnlocked && state) {
+        renderHomeSacrificeStrip();
+        if (new Date().getSeconds() === 0) {
+          checkScheduledReportOverdue();
         }
-        apOv?.classList.add('open');
-        return;
       }
-      apOv?.classList.remove('open');
-
-      if (state.pendingNotice) {
-        document.getElementById('noticeDate').textContent = toWareki(getTodayKey());
-        document.getElementById('noticeDocNo').textContent = state.pendingNotice.docNo || '';
-        document.getElementById('noticeTitle').textContent = state.pendingNotice.title || '通告書';
-        document.getElementById('noticeBody').textContent = state.pendingNotice.body || '';
-        ntOv?.classList.add('open');
-        return;
-      }
-      ntOv?.classList.remove('open');
     }
 
-    // ================= GAS クラウド同期＆認証 =================
-    function safeUpdateSyncPill(cls, text) {
-      const pill = document.getElementById('syncPill');
-      const t = document.getElementById('syncPillText');
-      if (pill) pill.className = 'sync-pill' + (cls && cls !== 'local' ? ' ' + cls : '');
-      if (t) t.textContent = text || 'ローカル保存';
+    function normalizeGasUrl(url) {
+      let u = String(url || '')
+        .replace(/[\s\u200B-\u200D\uFEFF]+/g, '')
+        .replace(/^["']|["']$/g, '');
+      // 複数Googleアカウント時の /macros/u/0/ はCORS失敗の原因になるため標準URLへ正規化
+      u = u.replace(/^https:\/\/script\.google\.com\/macros\/u\/\d+\/s\//i, 'https://script.google.com/macros/s/');
+      return u;
+    }
+    function buildDirectGasCheckUrl(url) {
+      const u = normalizeGasUrl(url);
+      if (!u || !/^https:\/\/script\.google\.com\//i.test(u)) return '';
+      const sep = u.includes('?') ? '&' : '?';
+      return u + sep + 'action=load';
+    }
+    function updateGasDiagLinks(showOnLock = null, overrideUrl = null) {
+      const targetUrl = overrideUrl !== null ? overrideUrl : (state ? state.gasUrl : '');
+      const directUrl = buildDirectGasCheckUrl(targetUrl);
+      const lockLink = document.getElementById('lockGasDiagLink');
+      const panelLink = document.getElementById('lockGasOpenLink');
+      const setLink = document.getElementById('openGasDirectBtn');
+      if (lockLink) {
+        lockLink.href = directUrl || '#';
+        if (showOnLock !== null) {
+          lockLink.style.display = (showOnLock && directUrl) ? 'inline-block' : 'none';
+        } else if (!directUrl) {
+          lockLink.style.display = 'none';
+        }
+      }
+      if (panelLink) {
+        panelLink.href = directUrl || '#';
+        panelLink.style.display = directUrl ? 'inline-block' : 'none';
+      }
+      if (setLink) {
+        setLink.href = directUrl || '#';
+        setLink.style.display = directUrl ? 'inline-flex' : 'none';
+      }
+    }
+    function isCrossOriginIframe() {
+      try {
+        return window.self !== window.top;
+      } catch (_) {
+        return true;
+      }
+    }
+    function isNetworkOrCorsError(e) {
+      const msg = String((e && e.message) ? e.message : e);
+      return /Failed to fetch|NetworkError|Load failed|JSONP/i.test(msg);
+    }
+    function tryJsonpLoad(url, authPasscode = '', action = 'load', timeoutMs = 6000) {
+      return new Promise((resolve, reject) => {
+        const cbName = '__gasCb_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
+        const script = document.createElement('script');
+        let done = false;
+        let timer = null;
+        activeJsonpCount += 1;
+
+        const cleanup = () => {
+          if (done) return;
+          done = true;
+          activeJsonpCount = Math.max(0, activeJsonpCount - 1);
+          clearTimeout(timer);
+          try { delete window[cbName]; } catch (_) { window[cbName] = undefined; }
+          if (script.parentNode) script.parentNode.removeChild(script);
+        };
+
+        window[cbName] = (resp) => {
+          cleanup();
+          resolve(resp);
+        };
+        script.onerror = () => {
+          cleanup();
+          reject(new Error('Failed to fetch (JSONP error)'));
+        };
+        timer = setTimeout(() => {
+          cleanup();
+          reject(new Error('Failed to fetch (JSONP timeout)'));
+        }, timeoutMs);
+
+        const sep = url.includes('?') ? '&' : '?';
+        const actPart = action ? `action=${encodeURIComponent(action)}&` : '';
+        script.src = `${url}${sep}${actPart}callback=${encodeURIComponent(cbName)}&t=${Date.now()}${buildAuthQuery(authPasscode)}`;
+        script.async = true;
+        document.head.appendChild(script);
+      });
     }
     function setLockSyncStatus(msg, cls = '') {
       const s1 = document.getElementById('lockSyncStatus');
       const s2 = document.getElementById('lockGasMsg');
       if (s1) { s1.textContent = msg || ''; s1.className = 'lock-sync-status' + (cls ? ' ' + cls : ''); }
       if (s2) { s2.textContent = msg || ''; s2.className = 'lock-sync-status' + (cls ? ' ' + cls : ''); }
+      updateGasDiagLinks(cls === 'err');
     }
     function validateGasUrl(url) {
-      const u = String(url || '').trim();
+      const u = normalizeGasUrl(url);
       if (!u) return { ok: false, error: 'GASのWebアプリURLを入力してください' };
+      if (/^https:\/\/script\.google\.com\/a\/macros\//i.test(u)) {
+        return { ok: false, error: '組織アカウント限定URL（/a/macros/）は外部アプリからCORS制限で読めません。「全員」公開できる個人アカウントのURLを使ってください' };
+      }
       if (!/^https:\/\/script\.google\.com\//i.test(u)) {
         return { ok: false, error: 'https://script.google.com/ で始まるURLを指定してください' };
       }
@@ -3872,7 +4004,13 @@
     function formatGasFetchError(e) {
       const msg = String((e && e.message) ? e.message : e);
       if (/Failed to fetch|NetworkError|Load failed/i.test(msg)) {
-        return '通信エラー（CORS/オフライン/アクセス権限を確認。プレビュー枠ではなくGitHub Pages等でも試してください）';
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+          return '端末がオフラインです。ネットワーク接続を確認してください';
+        }
+        if (isCrossOriginIframe()) {
+          return 'プレビュー枠の制限でGASへの外部通信がブロックされています。GitHub PagesやブラウザでHTMLを直接開いて試してください';
+        }
+        return 'GASからの応答を読めませんでした（CORSブロック）。下の「↗️ GAS URLを別タブで直接開いて原因を確認」を押し、ログイン画面／赤いエラー／JSON文字のどれが出るか確認してください';
       }
       return msg;
     }
@@ -3954,7 +4092,7 @@
     async function probeGasRequiresAuth(url) {
       try {
         const sep = url.includes('?') ? '&' : '?';
-        const res = await fetch(url + sep + 'action=load&t=' + Date.now(), { redirect: 'follow' });
+        const res = await fetch(url + sep + 'action=load&t=' + Date.now(), { redirect: 'follow', credentials: 'omit' });
         if (res.status === 401 || res.status === 403) return true;
         if (!res.ok) return false;
         const text = await res.text();
@@ -3971,6 +4109,7 @@
     function updateGasStatusNote(overrideMsg = '') {
       const el = document.getElementById('gasStatusNote');
       if (!el || !state) return;
+      updateGasDiagLinks(null);
       if (overrideMsg) {
         el.textContent = overrideMsg;
         return;
@@ -3998,15 +4137,40 @@
       }
       state.gasUrl = check.url;
       persistGasUrlBackup(state.gasUrl);
+      updateGasDiagLinks(null);
       safeUpdateSyncPill('syncing', 'テスト中…');
       updateGasStatusNote('🔌 接続テスト中…');
       try {
         const sep = state.gasUrl.includes('?') ? '&' : '?';
         const authQ = verifiedGasAuthCode ? buildAuthQuery(verifiedGasAuthCode) : '';
-        const res = await fetch(state.gasUrl + sep + 'action=ping&t=' + Date.now() + authQ, { redirect: 'follow' });
+        let res = null;
+        let usedMode = 'GET(ping)';
+        try {
+          res = await fetch(state.gasUrl + sep + 'action=ping&t=' + Date.now() + authQ, { redirect: 'follow', credentials: 'omit' });
+        } catch (netErr) {
+          if (!isNetworkOrCorsError(netErr)) throw netErr;
+          usedMode = 'POST(load)';
+          try {
+            res = await fetch(state.gasUrl, {
+              method: 'POST',
+              redirect: 'follow',
+              credentials: 'omit',
+              headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+              body: JSON.stringify({ action: 'load', ...(verifiedGasAuthCode ? buildAuthFields(verifiedGasAuthCode) : {}) })
+            });
+          } catch (postErr) {
+            if (!isNetworkOrCorsError(postErr)) throw postErr;
+            const jp = await tryJsonpLoad(state.gasUrl, verifiedGasAuthCode, 'ping', 5500);
+            state.lastSyncError = '';
+            safeUpdateSyncPill('ok', '接続OK');
+            updateGasStatusNote(`✅ 接続成功（JSONP経由 ／ キー：${Object.keys(jp || {}).slice(0, 6).join(', ') || 'なし'}）`);
+            showToast('🔌 GAS接続テスト成功（JSONP）！');
+            return;
+          }
+        }
         if (!res.ok) throw new Error('HTTP ' + res.status);
         const raw = await res.text();
-        const trimmed = inspectGasTextResponse(raw, 'ping');
+        const trimmed = inspectGasTextResponse(raw, usedMode);
         const parsed = safeParseJsonLoose(trimmed);
         if (parsed.isJson) {
           const err = getGasApiError(parsed.data);
@@ -4014,14 +4178,14 @@
           state.lastSyncError = '';
           safeUpdateSyncPill('ok', '接続OK');
           const msg = err
-            ? `接続成功（認証が必要：${err}）`
-            : `✅ 接続成功（応答形式：JSON ／ キー：${Object.keys(parsed.data || {}).slice(0, 6).join(', ') || 'なし'}）`;
+            ? `接続成功（${usedMode} ／ 認証が必要：${err}）`
+            : `✅ 接続成功（${usedMode} ／ キー：${Object.keys(parsed.data || {}).slice(0, 6).join(', ') || 'なし'}）`;
           updateGasStatusNote(msg);
           showToast('🔌 GAS接続テスト成功！');
         } else {
           state.lastSyncError = '';
           safeUpdateSyncPill('ok', '接続OK');
-          updateGasStatusNote(`✅ 接続成功（平文応答：${trimmed.slice(0, 60)}）`);
+          updateGasStatusNote(`✅ 接続成功（${usedMode} ／ 平文応答：${trimmed.slice(0, 60)}）`);
           showToast('🔌 GAS接続テスト成功！');
         }
       } catch (e) {
@@ -4055,6 +4219,7 @@
         const res = await fetch(state.gasUrl, {
           method: 'POST',
           redirect: 'follow',
+          credentials: 'omit',
           headers: { 'Content-Type': 'text/plain;charset=utf-8' },
           body: jsonBody
         });
@@ -4112,66 +4277,113 @@
       try {
         const sep = state.gasUrl.includes('?') ? '&' : '?';
         const authQuery = buildAuthQuery(authPasscode);
-        let res = await fetch(state.gasUrl + sep + 'action=load&t=' + Date.now() + authQuery, { redirect: 'follow' });
-        let text = await res.text();
-        let status = res.status;
+        let status = 200;
         let data = null;
         let apiErr = '';
         let shouldRetryPost = false;
+        let gotResponse = false;
+        let lastNetErr = null;
 
-        if (status === 401 || status === 403) {
-          lastGasNeedsAuth = true;
-          apiErr = '認証エラー（HTTP ' + status + '）：GAS側でパスコード認証が必要です';
-          shouldRetryPost = !!authPasscode;
-        } else if (!res.ok) {
-          throw new Error('HTTP ' + status);
-        } else {
-          const trimmed = inspectGasTextResponse(text, 'doGet');
-          const parsed = safeParseJsonLoose(trimmed);
-          if (!parsed.isJson) {
-            if (isAuthErrorMessage(parsed.raw)) {
+        // 戦略1：GET ?action=load → 失敗時は 戦略2：GET（action無し）へ自動切替
+        const getUrls = [
+          { url: state.gasUrl + sep + 'action=load&t=' + Date.now() + authQuery, label: 'doGet' },
+          { url: state.gasUrl + sep + 't=' + Date.now() + authQuery, label: 'doGet(raw)' }
+        ];
+        for (let gi = 0; gi < getUrls.length; gi++) {
+          try {
+            const res = await fetch(getUrls[gi].url, { redirect: 'follow', credentials: 'omit' });
+            const text = await res.text();
+            status = res.status;
+            gotResponse = true;
+            if (status === 401 || status === 403) {
               lastGasNeedsAuth = true;
-              apiErr = parsed.raw.slice(0, 120) || '認証が必要です';
+              apiErr = '認証エラー（HTTP ' + status + '）：GAS側でパスコード認証が必要です';
               shouldRetryPost = !!authPasscode;
+            } else if (!res.ok) {
+              throw new Error('HTTP ' + status);
             } else {
-              apiErr = 'JSON以外の応答：' + parsed.raw.slice(0, 80);
-              shouldRetryPost = !!authPasscode;
+              const trimmed = inspectGasTextResponse(text, getUrls[gi].label);
+              const parsed = safeParseJsonLoose(trimmed);
+              if (!parsed.isJson) {
+                if (isAuthErrorMessage(parsed.raw)) {
+                  lastGasNeedsAuth = true;
+                  apiErr = parsed.raw.slice(0, 120) || '認証が必要です';
+                  shouldRetryPost = !!authPasscode;
+                } else {
+                  apiErr = 'JSON以外の応答：' + parsed.raw.slice(0, 80);
+                  shouldRetryPost = !!authPasscode;
+                }
+              } else {
+                data = parsed.data || {};
+                apiErr = getGasApiError(data);
+                if (apiErr && authPasscode) {
+                  shouldRetryPost = true;
+                }
+              }
             }
-          } else {
-            data = parsed.data || {};
-            apiErr = getGasApiError(data);
-            if (apiErr && authPasscode) {
-              shouldRetryPost = true;
+            break;
+          } catch (getErr) {
+            lastNetErr = getErr;
+            if (!isNetworkOrCorsError(getErr)) throw getErr;
+          }
+        }
+
+        // 戦略3：GETが通信/CORSエラーで届かない（doPost専用GAS等）または認証再試行が必要な場合にPOSTを試行
+        if (!gotResponse || (shouldRetryPost && authPasscode)) {
+          try {
+            const postRes = await fetch(state.gasUrl, {
+              method: 'POST',
+              redirect: 'follow',
+              credentials: 'omit',
+              headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+              body: JSON.stringify({ action: 'load', ...buildAuthFields(authPasscode) })
+            });
+            if (postRes.ok) {
+              const postText = await postRes.text();
+              const postTrimmed = inspectGasTextResponse(postText, 'doPost');
+              const postParsed = safeParseJsonLoose(postTrimmed);
+              gotResponse = true;
+              status = postRes.status;
+              if (postParsed.isJson) {
+                const postData = postParsed.data || {};
+                const postErr = getGasApiError(postData);
+                if (!postErr) {
+                  data = postData;
+                  apiErr = '';
+                } else {
+                  apiErr = postErr;
+                }
+              } else if (isAuthErrorMessage(postParsed.raw)) {
+                apiErr = postParsed.raw.slice(0, 120);
+              } else {
+                apiErr = 'JSON以外の応答：' + postParsed.raw.slice(0, 80);
+              }
+            } else if (!gotResponse) {
+              throw new Error('HTTP ' + postRes.status);
+            }
+          } catch (postErr) {
+            if (!gotResponse) {
+              lastNetErr = postErr;
+              if (!isNetworkOrCorsError(postErr)) throw postErr;
             }
           }
         }
 
-        // GETで失敗・認証要求された場合、authPasscode付きPOSTでも再試行
-        if (shouldRetryPost && authPasscode) {
-          const postRes = await fetch(state.gasUrl, {
-            method: 'POST',
-            redirect: 'follow',
-            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-            body: JSON.stringify({ action: 'load', ...buildAuthFields(authPasscode) })
-          });
-          if (postRes.ok) {
-            const postText = await postRes.text();
-            const postTrimmed = inspectGasTextResponse(postText, 'doPost');
-            const postParsed = safeParseJsonLoose(postTrimmed);
-            if (postParsed.isJson) {
-              const postData = postParsed.data || {};
-              const postErr = getGasApiError(postData);
-              if (!postErr) {
-                data = postData;
-                status = postRes.status;
-                apiErr = '';
-              } else {
-                apiErr = postErr;
-              }
-            } else if (isAuthErrorMessage(postParsed.raw)) {
-              apiErr = postParsed.raw.slice(0, 120);
+        // 戦略4：fetchがすべてCORSブロックされた場合、推奨GASコード対応のJSONPを試行
+        if (!gotResponse) {
+          try {
+            const jpData = await tryJsonpLoad(state.gasUrl, authPasscode, 'load', 5500);
+            if (jpData && typeof jpData === 'object') {
+              gotResponse = true;
+              status = 200;
+              data = jpData;
+              apiErr = getGasApiError(data);
             }
-          }
+          } catch (_) {}
+        }
+
+        if (!gotResponse) {
+          throw lastNetErr || new Error('Failed to fetch');
         }
 
         if (apiErr) {
@@ -4329,6 +4541,7 @@
       const txtWrap = document.getElementById('lockTextPassWrap');
       const urlInp = document.getElementById('lockGasUrlInput');
       if (urlInp && !urlInp.value && state.gasUrl) urlInp.value = state.gasUrl;
+      updateGasDiagLinks(null);
 
       const curPass = String(state.passcode || '1234');
       const is4Digit = /^\d{4}$/.test(curPass);
@@ -4490,6 +4703,12 @@
       document.getElementById('lockUseTextToggleBtn')?.addEventListener('click', () => {
         forceTextPassInput = !forceTextPassInput;
         renderLockScreenMode();
+      });
+      document.getElementById('lockGasUrlInput')?.addEventListener('input', (e) => {
+        updateGasDiagLinks(null, e.target.value);
+      });
+      document.getElementById('setGasUrl')?.addEventListener('input', (e) => {
+        updateGasDiagLinks(null, e.target.value);
       });
       document.getElementById('lockGasLoadBtn')?.addEventListener('click', async () => {
         const url = (document.getElementById('lockGasUrlInput')?.value || '').trim();
