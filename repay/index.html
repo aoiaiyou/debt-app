@@ -939,20 +939,108 @@
         ? "契約見直し　" + isoDay(s.strictUntil) + "まで罰金は通常の1.5倍。"
         : "";
     }
+    const planComments = {
+      学校行事: [
+        "みんなの予定表には載ってない用事が一つあるな。",
+        "行事が終わったら、今日の明細も見ておけ。",
+        "記念写真に残らない時間も、帳簿には残る。",
+      ],
+      試験期間: [
+        "答案用紙と明細、今日は二枚だな。",
+        "試験の時間割は変わっても、こっちの締めは変わらない。",
+        "試験の結果は後日だろうが、こっちの採点は今日だ。",
+      ],
+      "模試・資格試験": [
+        "自己採点のついでに残高も計算してみろ。",
+        "合格発表まで利息が待つと思うか。",
+        "受験票の番号より、今日の不足額を覚えておけ。",
+      ],
+      "課題・レポート提出": [
+        "提出済みの印、こっちにも付くといいな。",
+        "提出期限を二つとも覚えてるか。",
+        "レポートは何枚書いても、明細は一行で済む。",
+      ],
+      "発表・プレゼン": [
+        "人前で話せるなら、今日の数字も説明できるな。",
+        "発表の最後に、もう一つ報告が残ってるぞ。",
+        "質疑応答か。俺の質問は一つだけだ。今日はいくらだ。",
+      ],
+      "実習・研修": [
+        "実習日誌に書かない分はこっちで記録しておく。",
+        "研修中でも日付は変わるからな。",
+        "実習の出欠とは別に、こっちの記録も付けてある。",
+      ],
+      "文化祭・学園祭": [
+        "出店の売り上げより気にする数字があるだろ。",
+        "祭りの片付けが済んでも、こっちの清算は残る。",
+        "祭りの音で通知が聞こえなかった、はなしだぞ。",
+      ],
+      "体育祭・球技大会": [
+        "得点板を見るついでに残高も見ておけ。",
+        "競技が終わっても今日はまだ終わらない。",
+        "応援の声はこっちの点数には入らないぞ。",
+      ],
+      "校外学習・遠足": [
+        "集合時間と締めの時間、両方覚えてるな。",
+        "帰りのバスで明細を確認しておけ。",
+        "しおりに載ってない予定もあるだろ。",
+      ],
+      "旅行・合宿": [
+        "荷物に入れなくても残高はついてくるぞ。",
+        "消灯前に明細を見る時間くらいあるだろ。",
+        "旅先でも日付の区切りは日本時間だ。",
+      ],
+      "部活・サークル": [
+        "練習後に確認する数字を忘れるな。",
+        "活動記録はそっちで付けろ。返済記録は俺が付ける。",
+        "仲間と解散したら、次は明細だ。",
+      ],
+      "大会・コンクール": [
+        "結果発表の前に今日の残りを見ておけ。",
+        "順位がどうでも、こちらの基準は同じだ。",
+        "本番が終わったら、もう一つ結果を聞かせてもらう。",
+      ],
+      "面談・進路相談": [
+        "先の話をする前に今日の数字も見ておけ。",
+        "面談で話さない分の記録はこっちにある。",
+        "進路の相談か。今月の見通しは立ってるのか。",
+      ],
+      "就活・面接": [
+        "面接で言った長所、こっちの記録にも出るといいな。",
+        "採用の返事より先に今日の締めが来るぞ。",
+        "履歴書に載らない記録もあるからな。",
+      ],
+      "式典・入学・卒業": [
+        "節目の日か。帳簿は昨日の続きだ。",
+        "式が終わったら明細を確認しておけ。",
+        "記念の日にも利息は一日分だ。",
+      ],
+      "休校・長期休暇": [
+        "学校が休みでも帳簿は休まない。",
+        "休みの日数だけ、明細にも行が増えるぞ。",
+        "時間割が白紙でも、今日の欄は空けておかない。",
+      ],
+      その他: [
+        "予定があるのは分かった。今日の分も覚えてるな。",
+        "手帳を開いたら、締めの時間も書いておけ。",
+        "用事が済んだら残高を見ておけ。",
+      ],
+    };
     function calendarPage() {
       const today = isoDay(s.day);
       return (
         home +
-        box(`<h2>学校の予定</h2><small>日本時間。終了日も含むよ。予定名はおてがみに登場します。</small>
- <form id="planForm" onsubmit="addPlan(event)">
- <label>種類<select name="kind"><option>学校行事</option><option>試験期間</option></select></label>
- <label>予定名<input name="title" required maxlength="60" placeholder="例：文化祭、前期試験"></label>
- <label>開始日<input name="begin" required type="date" value="${today}"></label>
- <label>終了日（1日だけなら空欄）<input name="end" type="date"></label>
- <button class="primary">予定を登録</button></form>
- <details><summary>Googleカレンダーから取り込む</summary>
- <small>エクスポートしたZIPを展開し、.icsを選択。単発の終日予定と日本時間・UTCの予定に対応。取り込み後の変更は自動同期されません。</small>
- <input type="file" accept=".ics" onchange="readPlans(this)"><div id="imports"></div></details>`) +
+        box(`<h2>学校の予定</h2><small>日本時間で登録してね。行事名は表示専用。おてがみの内容は種類で変わるよ。</small>
+<form id="planForm" onsubmit="addPlan(event)">
+<label>行事名<input name="title" required maxlength="60" placeholder="例：秋のキャンパス祭"></label>
+<label>日付（開始日）<input name="begin" required type="date" value="${today}"></label>
+<label>終了日（1日だけなら空欄）<input name="end" type="date"></label>
+<label>行事の種類<select name="kind" required><option value="">選んでね</option>${Object.keys(
+          planComments,
+        )
+          .map((k) => `<option>${k}</option>`)
+          .join("")}</select></label>
+<button class="primary">予定を登録</button></form>`) +
         (s.plans || [])
           .map((p, i) =>
             box(
@@ -1029,11 +1117,12 @@
       const p = Object.fromEntries(new FormData(e.target));
       p.title = p.title.trim();
       p.end ||= p.begin;
-      if (!p.title || p.end < p.begin) return alert("予定名と期間を確認してね");
+      if (!p.title || p.end < p.begin) return alert("行事名と期間を確認してね");
       if (
         (s.plans ??= []).some(
           (a, i) =>
             i !== index &&
+            a.kind === p.kind &&
             a.title === p.title &&
             a.begin === p.begin &&
             a.end === p.end,
@@ -1056,89 +1145,13 @@
         render();
       }
     }
-    function icsDay(line, end = false) {
-      const [head, v] = line.split(":");
-      if (
-        !v ||
-        !/^\d{8}(T\d{6}Z?)?$/.test(v) ||
-        (head.includes("TZID=") && !head.includes("TZID=Asia/Tokyo"))
-      )
-        return;
-      let t = Date.UTC(
-        +v.slice(0, 4),
-        +v.slice(4, 6) - 1,
-        +v.slice(6, 8),
-        +v.slice(9, 11),
-        +v.slice(11, 13),
-        +v.slice(13, 15),
-      );
-      if (v.endsWith("Z")) t += 9 * hour;
-      return Math.floor((t - (end ? 1 : 0)) / day);
-    }
-    async function readPlans(el) {
-      const out = document.querySelector("#imports"),
-        file = el.files[0];
-      out.replaceChildren();
-      if (!file) return;
-      const raw = (await file.text()).replace(/\r?\n[ \t]/g, "");
-      for (const match of raw.matchAll(
-        /BEGIN:VEVENT\r?\n([\s\S]*?)END:VEVENT/g,
-      )) {
-        const lines = match[1].split(/\r?\n/);
-        if (
-          lines.some((x) => /^(RRULE|RECURRENCE-ID|STATUS:CANCELLED)/.test(x))
-        )
-          continue;
-        const field = (k) =>
-          lines.find((x) => x.startsWith(k + ":") || x.startsWith(k + ";")) ||
-          "";
-        const title = field("SUMMARY")
-          .replace(/^[^:]*:/, "")
-          .slice(0, 60);
-        const start = icsDay(field("DTSTART")),
-          finish = icsDay(field("DTEND"), true);
-        if (!title || start == null || (field("DTEND") && finish == null))
-          continue;
-        const b = document.createElement("button");
-        b.textContent = isoDay(start) + " " + title;
-        b.onclick = () => {
-          const form = document.getElementById("planForm");
-          delete form.dataset.edit;
-          form.querySelector("button").textContent = "予定を登録";
-          form.querySelector("[type=button]")?.remove();
-          const f = form.elements;
-          f.title.value = title;
-          f.begin.value = isoDay(start);
-          f.end.value = isoDay(Math.max(start, finish ?? start));
-          f.kind.value = /試験|テスト|考査/.test(title)
-            ? "試験期間"
-            : "学校行事";
-          el.closest("details").open = false;
-          f.title.focus();
-        };
-        out.append(b);
-      }
-      if (!out.children.length)
-        out.textContent = "取り込める単発予定がありません。";
-    }
     function schoolEvents(t) {
       let changed = false;
       for (const p of plansOn(D(t))) {
         if (p.created > t || p.notified === D(t)) continue;
-        const exam = p.kind === "試験期間";
-        const line = exam
-          ? draw("exam", [
-              "試験の時間割は変わっても、こっちの締めは変わらない。",
-              "答案用紙と明細、今日は二枚だな。",
-              "試験が終わっても、残高はそのままだ。",
-            ])
-          : draw("event", [
-              "記念写真に残らない時間も、こっちの帳簿には残る。",
-              "みんなの予定表には載ってない用事が一つあるな。",
-              "片付けが済んだ頃に、明細を見返しておけ。",
-            ]);
+        const lines = planComments[p.kind] ?? planComments.学校行事;
         msg(
-          "「" + p.title + "」か。" + line,
+          draw("plan:" + p.kind, lines, 2),
           t,
           false,
           senderFor(activeStaff()),
