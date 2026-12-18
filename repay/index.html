@@ -450,6 +450,23 @@
     .daily center h2 {
       font-size: 16px;
     }
+    .profile {
+      margin: 10px auto;
+      text-align: left;
+      overflow-wrap: anywhere;
+      background: white;
+      padding: 10px 14px;
+      border-radius: 15px;
+      font-size: 13px;
+    }
+    .profile summary {
+      color: #a42b57;
+      cursor: pointer;
+    }
+    .pin,
+    .writing {
+      overflow-wrap: anywhere;
+    }
   </style>
   <main>
     <header>りぺい♡<small>✦　体験版　✦</small></header>
@@ -516,6 +533,86 @@
       ["lender", "貸主の名前", "星野 つばき"],
       ["lendAddr", "貸主の住所", "星空市月見町4丁目5番6号"],
     ];
+    const staff = {
+      lead: {
+        name: "黒瀬 律",
+        role: "回収課",
+        bio: "38歳。元営業所長。短気で、言い訳を聞く前に話を遮る。腕時計を机に置き、報告時刻を分単位でノートに書く。",
+        lines: [
+          "なら行動で示せ。次は数字で答えろ。",
+          "待つとは言ってないぞ。時計を見ろ！",
+          "謝罪はいい。結果だけ言え。",
+        ],
+      },
+      deputy: {
+        name: "榊 透",
+        role: "管理課",
+        bio: "32歳。経理から異動した記録担当。銀縁の眼鏡に紺のベスト。こちらの言葉を復唱してから、通帳の数字と照らし合わせる。",
+        lines: [
+          "「確認しました」か。なら残額を言えるな？",
+          "「もう少し」じゃ記録できない。何分だ。",
+          "謝罪は記録に残らない。明細を見ろ。",
+        ],
+      },
+    };
+    function alias() {
+      return s?.nickname || "あんた";
+    }
+    function staffName(id) {
+      return s?.[id] || staff[id].name;
+    }
+    function staffForm() {
+      function field(id, label, value) {
+        return (
+          "<label>" +
+          label +
+          '<input name="' +
+          id +
+          '" maxlength="24" autocomplete="off" required pattern=".*\\S.*" value="' +
+          esc(value) +
+          '"></label>'
+        );
+      }
+      return (
+        "<hr><h2>担当者と呼び名</h2><small>借用書の名前とは別に設定できます。敬称も含めて入力してね。</small>" +
+        field("nickname", "あなたへの呼び名", alias()) +
+        Object.entries(staff)
+          .map(
+            ([id, o]) =>
+              '<div class="' +
+              id +
+              '">' +
+              field(
+                id,
+                id === "lead" ? "主担当の名前" : "副担当の名前",
+                staffName(id),
+              ) +
+              "<small>" +
+              o.bio +
+              "</small></div>",
+          )
+          .join("")
+      );
+    }
+    function profile() {
+      return (
+        '<details class="profile"><summary>担当者プロフィール</summary>' +
+        (s.team === "組織" ? ["lead", "deputy"] : ["lead"])
+          .map(
+            (id) =>
+              "<p><b>" +
+              staff[id].role +
+              "</b> " +
+              esc(staffName(id)) +
+              "</p>" +
+              staff[id].bio,
+          )
+          .join("<hr>") +
+        "<hr>あなたへの呼び名　" +
+        esc(alias()) +
+        "</details>"
+      );
+    }
     function partyForm() {
       return (
         "<hr><h2>お約束の登場人物</h2><small>ゲーム用の架空の名前と住所を使ってね。実在の個人情報は入力しないでください。</small>" +
@@ -807,6 +904,7 @@ ${[
                 (s.until || "") +
                 '"></label>'
               : "<small>初日分の利息は開始時に加算。実際のお金は使いません。</small>") +
+            staffForm() +
             partyForm() +
             '<button class="primary">' +
             (s ? "保存する" : "はじめる ♡") +
@@ -821,6 +919,8 @@ ${[
         t = Date.now();
       if ((f.from || f.until) && (!f.from || !f.until || f.from > f.until))
         return alert("休暇の日付を確認してね");
+      for (const id of ["lead", "deputy", "nickname"])
+        if (f[id]) f[id] = f[id].trim();
       let fresh = !s;
       if (fresh)
         s = {
@@ -837,10 +937,10 @@ ${[
       if (fresh) {
         interest(t);
         msg(
-          "担当は私だ。今日の分、いくらか確認したか？",
+          "担当の" + staffName("lead") + "だ。今日の分、いくらか確認したか？",
           t,
           true,
-          sender(),
+          senderFor("lead"),
           true,
           0,
         );
@@ -859,7 +959,10 @@ ${[
       log("利息 ＋" + yen(s.goal), t);
     }
     function sender() {
-      return s.team === "組織" ? pick(["管理課・東", "回収課・西"]) : "担当者";
+      return senderFor(s.team === "組織" && rand(3) === 0 ? "deputy" : "lead");
+    }
+    function senderFor(id) {
+      return (s.team === "組織" ? staff[id].role + "・" : "") + staffName(id);
     }
     function msg(
       x,
@@ -870,8 +973,13 @@ ${[
       delay = 1200 + rand(4500),
     ) {
       const due = t + delay;
+      const agent =
+        s.team === "組織" && who === senderFor("deputy") ? "deputy" : "lead";
+      if (agent === "deputy" && ask) x = "記録を確認した。" + x;
+      if (ask || x.startsWith("読んだ")) x = alias() + "、" + x;
       s.mail.unshift({
         x,
+        agent,
         t: due,
         ask,
         who,
@@ -1094,13 +1202,18 @@ ${[
       let m = s.mail[i];
       if (m.reply) return;
       m.reply = ["確認しました", "もう少し待ってください", "すみません"][n];
+      const agent =
+        s.team === "組織" &&
+        (m.agent === "deputy" || (!m.agent && m.who.startsWith("管理課・")))
+          ? "deputy"
+          : "lead";
       m.sent = Date.now();
       m.seenAt = m.sent + 1500 + rand(5000);
       msg(
-        ["なら行動で示せ。", "待つとは言ってないぞ。", "謝罪より結果だ。"][n],
+        alias() + "、" + staff[agent].lines[n],
         m.seenAt + 1500 + rand(5000),
         false,
-        m.who,
+        senderFor(agent),
         false,
         3000 + rand(3500),
       );
@@ -1176,6 +1289,7 @@ ${[
       }
       return (
         home +
+        profile() +
         (pin
           ? btn(
               "⚑ " + esc(pin.who) + " がピン留め　｜　重要<br>" + esc(pin.x),
@@ -1407,6 +1521,16 @@ ${[
         ? document.activeElement
         : null;
       app.innerHTML = view();
+      const team = app.querySelector("[name=team]");
+      if (team) {
+        const toggle = () => {
+          const el = app.querySelector(".deputy");
+          el.hidden = team.value !== "組織";
+          el.querySelector("input").disabled = el.hidden;
+        };
+        team.onchange = toggle;
+        toggle();
+      }
       const fresh = app.querySelector(".moods")?.closest("form");
       if (draft && fresh) {
         fresh.replaceWith(draft);
