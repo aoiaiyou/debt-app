@@ -570,7 +570,7 @@
     }
     function student(p = {}) {
       const school = p.school || "大学",
-        voc = school === "専門学校";
+        voc = school === "専門学校" || school === "高校";
       const term = (key, defaultText) =>
         p[key] && p[key] !== "自動" ? p[key] : defaultText;
       const lesson = term("lesson", voc ? "授業" : "講義"),
@@ -601,7 +601,7 @@
         "</select></label>";
       return (
         '<hr><h2>わたしの学生プロフィール</h2><small>物語の中の設定だよ。学校名は不要です。</small><div class="row">' +
-        field("school", "学校", ["大学", "短大", "専門学校"]) +
+        field("school", "学校", ["大学", "短大", "専門学校", "高校"]) +
         '<label>年齢（18歳以上）<input type="number" required name="age" min="18" max="120" value="' +
         esc(s?.age || 20) +
         '"></label></div><div class="row">' +
@@ -1634,6 +1634,18 @@ ${[
       app.innerHTML = view();
       const team = app.querySelector("[name=team]");
       if (team) {
+        const fields = team.form.elements;
+        function schoolChange(event) {
+          const high = fields.school.value === "高校";
+          if (high && event) {
+            fields.age.value = "18";
+            fields.grade.value = "3年生";
+          }
+          for (const option of fields.grade.options)
+            option.disabled = high && option.index >= 3;
+        }
+        fields.school.addEventListener("change", schoolChange);
+        schoolChange();
         const example = () => {
           let p = student(Object.fromEntries(new FormData(team.form)));
           app.querySelector(".sample").textContent =
