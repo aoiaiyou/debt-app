@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="ja">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="referrer" content="no-referrer" />
+  <title>りぺい♡ ｜ 本人用の保存設定</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      background: #fff5f7;
+      color: #49333e;
+      font: 16px/1.7 system-ui;
+      margin: 0;
+    }
+    main {
+      max-width: 520px;
+      margin: 4vh auto;
+      padding: 20px;
+    }
+    article {
+      padding: 22px;
+      background: white;
+      border-radius: 22px;
+      box-shadow: 0 6px 28px #8c264416;
+    }
+    b {
+      color: #ae3259;
+    }
+    h1 {
+      font-size: 22px;
+    }
+    textarea,
+    button {
+      width: 100%;
+      border: 1px solid #e2ccd4;
+      border-radius: 12px;
+      padding: 12px;
+      font: inherit;
+    }
+    textarea {
+      font: 14px/1.5 monospace;
+    }
+    button {
+      background: #ae3259;
+      color: white;
+      font-weight: bold;
+      margin-top: 10px;
+      cursor: pointer;
+    }
+    button:disabled {
+      opacity: 0.55;
+    }
+    small {
+      display: block;
+      margin: 10px 0;
+    }
+    #account {
+      overflow-wrap: anywhere;
+    }
+  </style>
+  <main>
+    <b>りぺい♡　／　初回設定</b>
+    <article>
+      <h1>保存できる人を指定する</h1>
+      <p>このページは設定用です。セーブデータは読み書きしません。</p>
+      <section id="start">
+        <label for="config">① Firebase のウェブ設定を貼り付ける</label>
+        <small
+          >自分のプロジェクトからコピーした firebaseConfig
+          を含むコードをそのまま貼れます。コードは実行せず、設定値だけを読み取ります。</small
+        >
+        <textarea
+          id="config"
+          rows="4"
+          autocomplete="off"
+          spellcheck="false"
+          placeholder="const firebaseConfig = { … }"
+        ></textarea>
+        <p id="project"></p>
+        <button disabled id="login">② Google でログイン</button>
+        <small
+          >セーブに使うアカウントを選んでください。Firebase Authentication
+          にユーザーが登録されます。</small
+        >
+      </section>
+      <section id="done" hidden>
+        <b id="account"></b>
+        <p>このアカウントに限り、専用の保存先１件へのアクセスを許可します。</p>
+        <textarea
+          readonly
+          id="rules"
+          rows="10"
+          aria-label="Firestore ルール"
+        ></textarea>
+        <button id="copy">③ ルールをコピー</button>
+        <p>
+          同じプロジェクトの Firestore Database →
+          ルールで、初期の全拒否ルールを置き換えて「公開」を押してください。ほかの設定がある場合は上書きしないでください。
+        </p>
+        <button onclick="location.reload()">別のアカウントでやり直す</button>
+      </section>
+      <p id="notice" role="status">設定画面を読み込み中…</p>
+    </article>
+  </main>
+  <script type="module">
+    const el = (id) => document.getElementById(id),
+      notice = (t) => (el("notice").textContent = t);
+    function parse(text) {
+      const cfg = {};
+      for (const k of ["apiKey", "projectId", "authDomain", "appId"]) {
+        cfg[k] = text.match(
+          new RegExp("\\b" + k + "[\"']?\\s*:\\s*[\"']([a-zA-Z0-9:_.-]+)[\"']"),
+        )?.[1];
+        if (!cfg[k]) return;
+      }
+      if (
+        !/^[a-z][a-z0-9-]{4,29}$/.test(cfg.projectId) ||
+        cfg.authDomain !== cfg.projectId + ".firebaseapp.com" ||
+        !cfg.apiKey.startsWith("AIza")
+      )
+        return;
+      return cfg;
+    }
+    try {
+      const { initializeApp } =
+        await import("https://www.gstatic.com/firebasejs/13.5.1/firebase-app.js");
+      const {
+        initializeAuth,
+        inMemoryPersistence,
+        browserPopupRedirectResolver,
+        GoogleAuthProvider,
+        signInWithPopup,
+        signOut,
+      } =
+        await import("https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js");
+      const input = el("config"),
+        login = el("login");
+      function check() {
+        const cfg = parse(input.value);
+        login.disabled = !cfg;
+        el("project").textContent = cfg ? "接続先　" + cfg.projectId : "";
+        notice(
+          input.value && !cfg
+            ? "設定を読み取れません。ウェブ用のコードをもう一度貼り付けてください。"
+            : "",
+        );
+      }
+      input.oninput = check;
+      check();
+      login.onclick = async () => {
+        const cfg = parse(input.value);
+        if (!cfg) return;
+        login.disabled = input.disabled = true;
+        notice("Google の画面でアカウントを選んでください。");
+        try {
+          const auth = initializeAuth(
+            initializeApp(cfg, "setup-" + Date.now()),
+            {
+              persistence: inMemoryPersistence,
+              popupRedirectResolver: browserPopupRedirectResolver,
+            },
+          );
+          const provider = new GoogleAuthProvider();
+          provider.setCustomParameters({ prompt: "select_account" });
+          const { user } = await signInWithPopup(auth, provider);
+          const uid = user.uid,
+            email = user.email;
+          await signOut(auth);
+          if (!/^[A-Za-z0-9_-]{1,128}$/.test(uid) || !email) throw Error();
+          el("rules").value = `rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /repay/main {
+      allow get, create, update: if request.auth != null
+        && request.auth.uid == '${uid}'
+        && request.auth.token.firebase.sign_in_provider == 'google.com'
+        && request.auth.token.email_verified == true;
+    }
+  }
+}`;
+          input.value = "";
+          el("start").hidden = true;
+          el("done").hidden = false;
+          el("account").textContent = cfg.projectId + " ／ " + email;
+          notice("アカウントが合っているか確認してください。");
+        } catch (e) {
+          login.disabled = input.disabled = false;
+          notice(
+            e.code === "auth/unauthorized-domain"
+              ? "承認済みドメインを確認してください。"
+              : "Chrome または Safari でポップアップを許可して再試行してください。 " +
+                  (e.code || ""),
+          );
+        }
+      };
+      el("copy").onclick = async () => {
+        try {
+          await navigator.clipboard.writeText(el("rules").value);
+          notice("コピーしました。Firebase のルール画面に貼り付けてください。");
+        } catch {
+          el("rules").select();
+          notice("選択したルールを長押ししてコピーしてください。");
+        }
+      };
+    } catch {
+      notice("読み込みに失敗しました。通信を確認して再読み込みしてください。");
+    }
+  </script>
+</html>
