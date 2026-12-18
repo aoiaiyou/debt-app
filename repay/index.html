@@ -1290,7 +1290,7 @@
       (s.plans || []).filter((p) => p.begin <= isoDay(d) && p.end >= isoDay(d));
     function reviewText() {
       return s.strictUntil >= s.day
-        ? "契約見直し　" + isoDay(s.strictUntil) + "まで罰金は通常の1.5倍。"
+        ? "契約見直し　" + isoDay(s.strictUntil) + "まで罰金の加算期間中。"
         : "";
     }
     const planComments = {
@@ -1536,7 +1536,7 @@
         msg(
           "契約条件変更　本日から" +
             isoDay(d + 2) +
-            "まで、今後の罰金は通常の1.5倍とする。",
+            "まで、罰金を通常より重くする。",
           t,
           false,
           owner(),
@@ -1925,12 +1925,26 @@ ${[
       if (!s.left) s.mail = s.mail.filter((m) => !m.quota || m.t <= t);
       log(x + " −" + yen(n), t);
     }
-    function fine(t) {
-      let n = draw("fineAmount", [500, 1000, 1500, 2000, 2500], 2);
-      if (s.strictUntil >= D(t)) n = Math.round(n * 1.5);
+    // Keep fractional yen until the final upward rounding to two significant digits.
+    function roundFine(amount) {
+      if (amount <= 0) return 0;
+      const step = 10 ** Math.max(0, Math.floor(Math.log10(amount)) - 1);
+      return Math.ceil(amount / step) * step;
+    }
+    function fine(t, reason) {
+      const rules = {
+        failure: ["失敗", s.base, [5, 10, 15, 20, 25]],
+        timeout: ["時間切れ", s.base, [20, 25, 30, 35, 40]],
+        noReply: ["既読後の未返信", s.base, [3, 5, 7, 9, 11]],
+      };
+      const [label, base, rates] = rules[reason];
+      const rate = draw("fineRate-" + reason, rates, 2);
+      const n = roundFine(
+        (Number(base) * rate * (s.strictUntil >= D(t) ? 3 : 2)) / 200,
+      );
       s.bal += n;
-      log("罰金 ＋" + yen(n), t);
-      msg("罰金" + yen(n) + "を加算した。", t, false);
+      log("罰金・" + label + " ＋" + yen(n), t);
+      msg(label + "の罰金" + yen(n) + "を加算した。", t, false);
     }
     function settle(ok, t, auto = false) {
       let j = s.job;
@@ -1991,7 +2005,7 @@ ${[
         );
         if (++s.fail > 1 || rand(3) === 0) {
           let r = rand(3);
-          if (!r) fine(t);
+          if (!r) fine(t, auto ? "timeout" : "failure");
           else {
             if (r === 1) s.free = true;
             else s.half = D(t) + 1;
@@ -2093,7 +2107,7 @@ ${[
           if (m.ask && m.read && !m.reply && !m.warn && t - m.read >= hour) {
             m.warn = true;
             msg("読んだよな。無視するな！", t, false);
-            if (!rand(5)) fine(t);
+            if (!rand(5)) fine(t, "noReply");
             changed = true;
           }
       if (changed) save();
