@@ -1309,6 +1309,42 @@ ${[
       save();
       go("home");
     }
+    function responseLine(agent, n, current) {
+      const moods = (s.dailyTone ??= {});
+      const today = D(current.sent);
+      if (moods[agent]?.day !== today)
+        moods[agent] = { day: today, short: rand(2) === 0 };
+      const past = s.mail.filter(
+        (m) =>
+          m !== current && m.agent === agent && m.ask && (m.sent || m.warn),
+      );
+      const prior = past
+        .filter((m) => m.sent)
+        .sort((a, b) => b.sent - a.sent)[0];
+      const trust = past.slice(0, 6).reduce((a, m) => a + (m.warn ? -2 : 1), 0);
+      const lines = [staff[agent].lines[n]];
+      if (prior?.reply === current.reply)
+        lines.push(
+          agent === "lead"
+            ? "前と同じ返事だな。"
+            : "前回も「" + prior.reply + "」だったな。",
+        );
+      else if (trust < 0)
+        lines.push(
+          agent === "lead"
+            ? "前に返事を催促したのは覚えてるぞ。"
+            : "前回までの催促も記録に残ってる。",
+        );
+      else if (trust >= 3)
+        lines.push(
+          agent === "lead"
+            ? "これまでの返事は見てる。"
+            : "今までの返信も確認済みだ。",
+        );
+      if (moods[agent].short)
+        lines.push(agent === "lead" ? "話は以上だ。" : "記録はここまでだ。");
+      return lines.join("");
+    }
     function reply(i, n) {
       let m = s.mail[i];
       if (m.reply) return;
@@ -1321,7 +1357,7 @@ ${[
       m.sent = Date.now();
       m.seenAt = m.sent + 1500 + rand(5000);
       msg(
-        alias() + "、" + staff[agent].lines[n],
+        alias() + "、" + responseLine(agent, n, m),
         m.seenAt + 1500 + rand(5000),
         false,
         senderFor(agent),
