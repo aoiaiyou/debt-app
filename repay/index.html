@@ -525,6 +525,15 @@
     .bubble {
       overflow-wrap: anywhere;
     }
+    .material {
+      min-width: 0;
+      border: 1px solid #dfbdca;
+      border-radius: 12px;
+      margin: 10px 0;
+    }
+    .thread button {
+      overflow-wrap: anywhere;
+    }
   </style>
   <main>
     <header>りぺい♡<small>✦　体験版　✦</small></header>
@@ -1469,6 +1478,8 @@
     }
     function eventHistory() {
       const names = {
+        penalty: "罰の通知",
+        trade: "取引結果",
         school: "学校の予定",
         switch: "担当交代",
         review: "契約見直し",
@@ -1498,7 +1509,8 @@
                 esc(m.who) +
                 "</small><p>" +
                 esc(m.x) +
-                "</p>",
+                "</p>" +
+                tradeLink(m, s.mail.indexOf(m)),
             ),
           )
           .join("") || box("まだ記録はありません。"))
@@ -1583,6 +1595,8 @@
           false,
           owner(),
         );
+        if (rand(2)) attachDeal("review");
+        else s.mail[0].x += "（会社決定）";
       } else if (type === "season") {
         const season = Math.floor(
           ((new Date(t + 9 * hour).getUTCMonth() + 1) % 12) / 3,
@@ -1850,12 +1864,266 @@ ${[
             studentForm() +
             staffForm() +
             partyForm() +
+            tradeSettings() +
             '<button class="primary">' +
             (s ? "保存する" : "はじめる ♡") +
             "</button></form>",
         ) +
         (s ? home : "")
       );
+    }
+    function tradeSettings() {
+      return (
+        '<details><summary>取引材料の設定</summary><p>成立した材料は翌日0時（日本時間）に戻ります。相対値は材料同士を比べる目安です。</p><label>好みで変わる最大幅（±％）<input type="number" min="0" max="100" required name="spread" value="' +
+        (s?.spread ?? 20) +
+        '"></label><div id="materials">' +
+        (s?.materials?.length ? s.materials : [{}]).map(materialRow).join("") +
+        "</div><button type=\"button\" onclick=\"document.getElementById('materials').insertAdjacentHTML('beforeend',materialRow({}))\">＋ 材料を追加</button></details>"
+      );
+    }
+    function materialRow(a) {
+      return (
+        '<fieldset class="material"><label>材料名<input maxlength="32" value="' +
+        esc(a.name || "") +
+        '"></label><label>相対値<input type="number" min="1" max="10000" value="' +
+        (a.weight || 10) +
+        '"></label><button type="button" onclick="this.closest(\'fieldset\').remove()">削除</button></fieldset>'
+      );
+    }
+    function tradeable(m, t) {
+      const d = m?.deal;
+      return (
+        d &&
+        (s.team === "組織" || m.agent === activeStaff()) &&
+        !d.closed &&
+        m.t <= t &&
+        s.bal &&
+        (d.kind === "fine"
+          ? D(t) === D(m.t)
+          : d.kind === "free"
+            ? s.free
+            : d.kind === "half"
+              ? s.half === d.until && D(t) <= d.until
+              : s.strictUntil === d.until && D(t) <= d.until)
+      );
+    }
+    function attachDeal(kind, amount = 0) {
+      const m = s.mail[0],
+        p = s.people[m.agent];
+      m.eventKind = "penalty";
+      if (kind !== "fine")
+        for (const old of s.mail)
+          if (old.deal?.kind === kind) old.deal.closed = true;
+      const available = (s.materials || []).filter(
+        (a) => !usedMaterial(a.name, m.t),
+      );
+      const special =
+        kind === "fine" &&
+        available.length > 0 &&
+        p.kind !== "冷酷" &&
+        rand(5) === 0;
+      const partial = kind === "fine" && amount > 1 && !special && rand(2);
+      const relief = partial ? Math.floor(amount / 2) : amount;
+      const title = {
+        fine:
+          (special ? "特別提案・" : "") +
+          (partial ? "罰金の減額" : "罰金の免除") +
+          "（" +
+          yen(relief) +
+          "）",
+        half: "半額の解除",
+        free: "次回の無報酬を解除",
+        review: "罰金の割増を撤回",
+      }[kind];
+      const direct =
+        available.length && (special || !rand(4)) && p.kind !== "冷酷";
+      const named = direct && (special || rand(2)) ? pick(available).name : "";
+      m.deal = {
+        kind,
+        relief,
+        title,
+        until: kind === "half" ? s.half : kind === "review" ? s.strictUntil : 0,
+        named,
+        tried: [],
+        difficulty: 75 + rand(46) + mood(p, m.t) * 4,
+      };
+      if (direct)
+        m.x +=
+          "　" +
+          title +
+          "の件、" +
+          (named
+            ? "「" + named + "」を出すなら話を聞く。"
+            : "そっちから条件を出せ。");
+    }
+    function tradeLink(m, i) {
+      if (!tradeable(m, now())) return "";
+      return (
+        (m.deal.kind === "fine"
+          ? "<small>交渉は通知日の23:59まで（日本時間）</small>"
+          : "") +
+        btn(
+          m.deal.open ? "交渉を続ける" : "取引を申し込む",
+          "openTrade(" + i + ")",
+        )
+      );
+    }
+    function tradeLine(m, text, own, t) {
+      msg(text, t, false, m.who, false, own ? 1200 + rand(3000) : 0);
+      const line = s.mail[0];
+      if (own) {
+        m.reply = own;
+        m.sent = Math.max(t, m.t + 1);
+        m.choice = "trade";
+        m.seenAt = line.t - 500;
+        m.recalled = true;
+      }
+      m.deal.last = line.uid;
+      return line;
+    }
+    function openTrade(i) {
+      const m = s.mail[i],
+        t = now();
+      if (pending || paused || !tradeable(m, t)) return;
+      const d = m.deal;
+      if (!d.open) {
+        d.open = true;
+        const p = s.people[m.agent];
+        const no = p.kind === "冷酷" || (!rand(6) && s.left > 0 && !d.named);
+        d.closed = no;
+        tradeLine(
+          m,
+          no
+            ? p.kind === "冷酷"
+              ? "取引は受けない。"
+              : "今は返済に集中しろ。取引はなしだ。"
+            : d.title +
+                "。" +
+                (d.named
+                  ? "「" + d.named + "」だけだ。"
+                  : p.kind === "事務的"
+                    ? "材料を一つ提示してください。"
+                    : "何を出す？ 一つだけ選べ。"),
+          "取引を申し込みます（" + d.title + "）",
+          t,
+        );
+        save();
+      }
+      go("mail");
+      bottom();
+      const j = s.mail.findIndex((x) => x.uid === d.last);
+      if (j >= 0) jump(j);
+    }
+    function usedMaterial(name, t) {
+      return s.spent?.day === D(t) && s.spent.names.includes(name);
+    }
+    function offerPanel(m, i, t) {
+      const d = m.deal;
+      if (!d.open || !tradeable(m, t)) return "";
+      const items = (s.materials || [])
+        .map((a, k) => {
+          const reason = usedMaterial(a.name, t)
+            ? "本日使用済み"
+            : d.tried.includes(a.name)
+              ? "提示済み"
+              : d.named && d.named !== a.name
+                ? "指定外"
+                : "";
+          return reason
+            ? "<p>" + esc(a.name) + " ・ " + reason + "</p>"
+            : btn(
+                "「" + esc(a.name) + "」を提示",
+                "offer(" + i + "," + k + ")",
+              );
+        })
+        .join("");
+      return (
+        "<hr><b>" +
+        esc(d.title) +
+        "</b><p>成立すると今日の分を消費します。</p>" +
+        (items || "せっていで取引材料を登録してください。") +
+        btn("交渉を終える", "offer(" + i + ",-1)")
+      );
+    }
+    function offer(i, k) {
+      const m = s.mail[i],
+        t = now();
+      if (paused || pending || !tradeable(m, t)) return;
+      const d = m.deal,
+        p = s.people[m.agent],
+        last = s.mail.find((x) => x.uid === d.last);
+      if (!d.open || !last || last.t > t || last.reply) return;
+      const a = s.materials?.[k];
+      let own = "交渉を終えます",
+        text = "条件はそのままだ。";
+      d.closed = true;
+      if (k !== -1) {
+        if (
+          !a ||
+          usedMaterial(a.name, t) ||
+          d.tried.includes(a.name) ||
+          (d.named && d.named !== a.name)
+        ) {
+          d.closed = false;
+          return;
+        }
+        own = "「" + a.name + "」を提示します";
+        d.tried.push(a.name);
+        const hash = Array.from(a.name).reduce(
+          (h, c) => (Math.imul(h, 31) + c.codePointAt(0)) >>> 0,
+          p.seed,
+        );
+        const value =
+          a.weight * (1 + (((hash % 201) - 100) * s.spread) / 10000);
+        const mean =
+          s.materials.reduce((v, x) => v + x.weight, 0) / s.materials.length;
+        const bored = p.previousTrade === a.name && rand(3) !== 0;
+        const refuse =
+          !d.named &&
+          (bored || value * 100 < mean * d.difficulty || rand(20) < mood(p, t));
+        if (refuse) {
+          d.closed =
+            !s.materials.some(
+              (x) => !d.tried.includes(x.name) && !usedMaterial(x.name, t),
+            ) ||
+            d.tried.length >= 2 ||
+            p.kind === "無関心" ||
+            !rand(3);
+          d.difficulty += rand(21);
+          text =
+            (bored
+              ? "それはもう飽きた。"
+              : pick([
+                  "今日はそれはいらない。",
+                  "その条件じゃ話にならない。",
+                ])) +
+            (d.closed
+              ? "交渉は終わりだ。"
+              : "別のものなら、もう一度だけ聞く。");
+        } else {
+          if (s.spent?.day !== D(t)) s.spent = { day: D(t), names: [] };
+          s.spent.names.push(a.name);
+          p.previousTrade = a.name;
+          if (d.kind === "fine") {
+            const n = Math.min(d.relief, s.bal);
+            s.bal -= n;
+            log("取引・罰金取消 −" + yen(n), t);
+          } else if (d.kind === "free") s.free = false;
+          else if (d.kind === "half") delete s.half;
+          else delete s.strictUntil;
+          text = "取引成立。" + d.title + "を適用した。";
+        }
+      }
+      const line = tradeLine(m, text, null, t);
+      last.reply = own;
+      last.choice = "trade";
+      last.recalled = true;
+      last.sent = t;
+      last.seenAt = t;
+      line.eventKind = "trade";
+      save();
+      render();
+      bottom();
     }
     function start(e) {
       e.preventDefault();
@@ -1865,6 +2133,17 @@ ${[
         return alert("休暇の日付を確認してね");
       for (const id of ["lead", "deputy", "nickname"])
         if (f[id]) f[id] = f[id].trim();
+      f.materials = [...e.target.querySelectorAll(".material")]
+        .map((row) => {
+          const [name, w] = row.querySelectorAll("input");
+          return { name: name.value.trim(), weight: Number(w.value) };
+        })
+        .filter((a) => a.name);
+      if (
+        f.materials.some((a) => !a.weight) ||
+        new Set(f.materials.map((a) => a.name)).size !== f.materials.length
+      )
+        return alert("材料名の重複と相対値を確認してね");
       let fresh = !s;
       if (fresh)
         s = {
@@ -2042,6 +2321,7 @@ ${[
       s.bal += n;
       log("罰金・" + label + " ＋" + yen(n), t);
       msg(label + "の罰金" + yen(n) + "を加算した。", t, false);
+      attachDeal("fine", n);
     }
     function settle(ok, t, auto = false) {
       let j = s.job;
@@ -2112,6 +2392,7 @@ ${[
               t,
               false,
             );
+            attachDeal(r === 1 ? "free" : "half");
           }
         }
       }
@@ -2954,6 +3235,9 @@ ${[
     function thread(t) {
       if (s.mail.length && !s.mail.some((m) => m.pin))
         s.mail[s.mail.length - 1].pin = true;
+      const deals = new Map(
+        s.mail.flatMap((m, i) => (m.deal?.last ? [[m.deal.last, i]] : [])),
+      );
       let events = [],
         pin,
         typing;
@@ -2989,11 +3273,15 @@ ${[
             esc(m.x) +
             "</div>" +
             choices +
+            tradeLink(m, i) +
+            (deals.has(m.uid)
+              ? offerPanel(s.mail[deals.get(m.uid)], deals.get(m.uid), t)
+              : "") +
             "</article>",
         ]);
         if (m.reply)
           events.push([
-            m.sent || m.t,
+            (m.sent || m.t) - (m.choice === "trade" ? 0.5 : 0),
             '<article class="mine"><div class="bubble">' +
               esc(m.reply) +
               "</div><small>" +
