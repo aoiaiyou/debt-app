@@ -679,7 +679,7 @@
               '">' +
               field(
                 id,
-                id === "lead" ? "主担当の名前" : "副担当の名前",
+                id === (s?.primary || "lead") ? "主担当の名前" : "副担当の名前",
                 staffName(id),
               ) +
               "<small>" +
@@ -703,10 +703,11 @@
             .join(" ・ "),
         ) +
         "</p>" +
-        (s.team === "組織" ? ["lead", "deputy"] : ["lead"])
+        (s.team === "組織" ? [activeStaff(), otherStaff()] : [activeStaff()])
           .map(
             (id) =>
               "<p><b>" +
+              (id === activeStaff() ? "現担当・" : "") +
               staff[id].role +
               "</b> " +
               esc(staffName(id)) +
@@ -928,6 +929,279 @@
       );
     }
     let monthOffset = 0;
+    const isoDay = (d) => new Date(d * day).toISOString().slice(0, 10);
+    const activeStaff = () => s.primary || "lead";
+    const otherStaff = () => (activeStaff() === "lead" ? "deputy" : "lead");
+    const plansOn = (d) =>
+      (s.plans || []).filter((p) => p.begin <= isoDay(d) && p.end >= isoDay(d));
+    function reviewText() {
+      return s.strictUntil >= s.day
+        ? "契約見直し　" + isoDay(s.strictUntil) + "まで罰金は通常の1.5倍。"
+        : "";
+    }
+    function calendarPage() {
+      const today = isoDay(s.day);
+      return (
+        home +
+        box(`<h2>学校の予定</h2><small>日本時間。終了日も含むよ。予定名はおてがみに登場します。</small>
+ <form onsubmit="addPlan(event)">
+ <label>種類<select name="kind"><option>学校行事</option><option>試験期間</option></select></label>
+ <label>予定名<input name="title" required maxlength="60" placeholder="例：文化祭、前期試験"></label>
+ <label>開始日<input name="begin" required type="date" value="${today}"></label>
+ <label>終了日（1日だけなら空欄）<input name="end" type="date"></label>
+ <button class="primary">予定を登録</button></form>
+ <details><summary>Googleカレンダーから取り込む</summary>
+ <small>エクスポートしたZIPを展開し、.icsを選択。単発の終日予定と日本時間・UTCの予定に対応。取り込み後の変更は自動同期されません。</small>
+ <input type="file" accept=".ics" onchange="readPlans(this)"><div id="imports"></div></details>`) +
+        (s.plans || [])
+          .map((p, i) =>
+            box(
+              "<b>" +
+                esc(p.kind) +
+                "</b><h2>" +
+                esc(p.title) +
+                "</h2>" +
+                esc(p.begin) +
+                " 〜 " +
+                esc(p.end) +
+                btn("予定を削除", "dropPlan(" + i + ")"),
+            ),
+          )
+          .join("")
+      );
+    }
+    function addPlan(e) {
+      e.preventDefault();
+      const p = Object.fromEntries(new FormData(e.target));
+      p.title = p.title.trim();
+      p.end ||= p.begin;
+      if (!p.title || p.end < p.begin) return alert("予定名と期間を確認してね");
+      if (
+        (s.plans ??= []).some(
+          (a) => a.title === p.title && a.begin === p.begin && a.end === p.end,
+        )
+      )
+        return alert("登録済みの予定です");
+      p.created = Date.now();
+      s.plans.push(p);
+      schoolEvents(p.created);
+      save();
+      go("plans");
+    }
+    function dropPlan(i) {
+      if (confirm("この予定を削除しますか？")) {
+        s.plans.splice(i, 1);
+        save();
+        render();
+      }
+    }
+    function icsDay(line, end = false) {
+      const [head, v] = line.split(":");
+      if (
+        !v ||
+        !/^\d{8}(T\d{6}Z?)?$/.test(v) ||
+        (head.includes("TZID=") && !head.includes("TZID=Asia/Tokyo"))
+      )
+        return;
+      let t = Date.UTC(
+        +v.slice(0, 4),
+        +v.slice(4, 6) - 1,
+        +v.slice(6, 8),
+        +v.slice(9, 11),
+        +v.slice(11, 13),
+        +v.slice(13, 15),
+      );
+      if (v.endsWith("Z")) t += 9 * hour;
+      return Math.floor((t - (end ? 1 : 0)) / day);
+    }
+    async function readPlans(el) {
+      const out = document.querySelector("#imports"),
+        file = el.files[0];
+      out.replaceChildren();
+      if (!file) return;
+      const raw = (await file.text()).replace(/\r?\n[ \t]/g, "");
+      for (const match of raw.matchAll(
+        /BEGIN:VEVENT\r?\n([\s\S]*?)END:VEVENT/g,
+      )) {
+        const lines = match[1].split(/\r?\n/);
+        if (
+          lines.some((x) => /^(RRULE|RECURRENCE-ID|STATUS:CANCELLED)/.test(x))
+        )
+          continue;
+        const field = (k) =>
+          lines.find((x) => x.startsWith(k + ":") || x.startsWith(k + ";")) ||
+          "";
+        const title = field("SUMMARY")
+          .replace(/^[^:]*:/, "")
+          .slice(0, 60);
+        const start = icsDay(field("DTSTART")),
+          finish = icsDay(field("DTEND"), true);
+        if (!title || start == null || (field("DTEND") && finish == null))
+          continue;
+        const b = document.createElement("button");
+        b.textContent = isoDay(start) + " " + title;
+        b.onclick = () => {
+          const f = app.querySelector("form").elements;
+          f.title.value = title;
+          f.begin.value = isoDay(start);
+          f.end.value = isoDay(Math.max(start, finish ?? start));
+          f.kind.value = /試験|テスト|考査/.test(title)
+            ? "試験期間"
+            : "学校行事";
+          el.closest("details").open = false;
+          f.title.focus();
+        };
+        out.append(b);
+      }
+      if (!out.children.length)
+        out.textContent = "取り込める単発予定がありません。";
+    }
+    function schoolEvents(t) {
+      let changed = false;
+      for (const p of plansOn(D(t))) {
+        if (p.created > t || p.notified === D(t)) continue;
+        const exam = p.kind === "試験期間";
+        const line = exam
+          ? draw("exam", [
+              "試験の時間割は変わっても、こっちの締めは変わらない。",
+              "答案用紙と明細、今日は二枚だな。",
+              "試験が終わっても、残高はそのままだ。",
+            ])
+          : draw("event", [
+              "記念写真に残らない時間も、こっちの帳簿には残る。",
+              "みんなの予定表には載ってない用事が一つあるな。",
+              "片付けが済んだ頃に、明細を見返しておけ。",
+            ]);
+        msg(
+          "「" + p.title + "」か。" + line,
+          t,
+          false,
+          senderFor(activeStaff()),
+          false,
+        );
+        p.notified = D(t);
+        changed = true;
+      }
+      return changed;
+    }
+    function handleEvent(type, t) {
+      const d = D(t),
+        owner = () => senderFor(activeStaff());
+      const tell = (x) => msg(x, t, false, owner(), false);
+      if (type === "switch") {
+        s.primary = otherStaff();
+        msg(
+          "担当変更通知　本日から" +
+            staffName(activeStaff()) +
+            "が受け持つ。これまでの記録は引き継いだ。",
+          t,
+          false,
+          owner(),
+        );
+      } else if (type === "review") {
+        s.strictUntil = d + 2;
+        msg(
+          "契約条件変更　本日から" +
+            isoDay(d + 2) +
+            "まで、今後の罰金は通常の1.5倍とする。",
+          t,
+          false,
+          owner(),
+        );
+      } else if (type === "season") {
+        const season = Math.floor(
+          ((new Date(t + 9 * hour).getUTCMonth() + 1) % 12) / 3,
+        );
+        const pool = [
+          [
+            "駅前のイルミネーションも消えた。明細の赤い数字はまだ光ってる。",
+            "年末の大掃除でも、帳簿の行は消えない。",
+            "冬の朝は静かだな。着信音だけよく響く。",
+          ],
+          [
+            "桜の写真が並ぶ頃だな。こっちの記録は数字ばかりだ。",
+            "新しい手帳の最初のページにも、前の残高が続く。",
+            "春の集合写真を撮る頃だな。去年のことにできないものもある。",
+          ],
+          [
+            "花火の音で聞こえなかったか。着信履歴は残る。",
+            "夕立が通り過ぎても、締めの時刻は動かない。",
+            "祭りの灯りが消えても、明細は開ける。",
+          ],
+          [
+            "文化祭の看板が外されても、こっちの記録は残る。",
+            "もう日が短いな。時計はいつも通りだ。",
+            "落ち葉みたいに、明細も一枚ずつ積もっていく。",
+          ],
+        ];
+        tell(draw("season" + season, pool[season], 1));
+      } else if (type === "choice") {
+        const prior = s.mail.find(
+          (m) =>
+            !m.recall && m.reply && m.sent && m.sent <= t - hour && !m.recalled,
+        );
+        if (!prior) return false;
+        prior.recalled = true;
+        const ending =
+          prior.reply === "もう少し待ってください"
+            ? "あれから時計が何周したか、覚えてるか？"
+            : prior.reply === "確認しました"
+              ? "何を確認したか、今も言えるか？"
+              : "その一言も記録に残してある。";
+        msg(
+          stamp(prior.sent) + "の返信、「" + prior.reply + "」。" + ending,
+          t,
+          true,
+          owner(),
+          true,
+        );
+        s.mail[0].recall = prior.reply;
+      } else if (type === "item") {
+        if (!s.items.length) return false;
+        const item =
+          s.items[
+            draw(
+              "itemIndex",
+              s.items.map((_, i) => i),
+              2,
+            )
+          ];
+        tell(
+          "「" +
+            item.x +
+            "」。" +
+            (item.lost
+              ? "もう手元にはないな。台帳にはまだ名前が残ってる。"
+              : "大事にしているらしいな。こっちの台帳には値段で載ってる。"),
+        );
+      } else return false;
+      return true;
+    }
+    function dailyEvent(t) {
+      schoolEvents(t);
+      if (s.eventDay === D(t)) return;
+      s.eventDay = D(t);
+      const r = rand(100);
+      if (r < 2) handleEvent("switch", t);
+      else if (r < 12 && !(s.strictUntil >= D(t))) handleEvent("review", t);
+      else if (r < 65) {
+        const options = ["season"];
+        if (s.items.length) options.push("item");
+        if (
+          s.mail.some(
+            (m) =>
+              !m.recall &&
+              m.reply &&
+              m.sent &&
+              m.sent <= t - hour &&
+              !m.recalled,
+          )
+        )
+          options.push("choice");
+        handleEvent(draw("events", options, 1), t);
+      }
+    }
+
     function calendar() {
       const now = new Date(s.day * day),
         y = now.getUTCFullYear(),
@@ -967,6 +1241,7 @@
           new Date(d * day).getUTCDate() +
           "<br>" +
           status +
+          (plansOn(d).length ? "<br>✦" : "") +
           "</div>";
       }
       return (
@@ -982,7 +1257,9 @@
             '</div><div class="days">' +
             cells +
             "</div><hr><small>その日の利息を返せたら達成。枠線は今日だよ。</small>",
-        ) + btn("今月に戻る", "monthOffset=0;render()")
+        ) +
+        btn("今月に戻る", "monthOffset=0;render()") +
+        btn("✦ 学校行事・試験の登録", "go('plans')")
       );
     }
     function promisePage() {
@@ -1009,6 +1286,7 @@
                 s.rate +
                 "％<br>理由　" +
                 esc(s.why) +
+                (reviewText() ? "<hr>" + reviewText() : "") +
                 "<hr>① 今日の利息は日付が変わるまでに返そう。<hr>② おてがみは既読無視しないでね。<hr>③ お仕事は60分以内に結果を報告しよう。<hr>④ 失敗や未達で罰金や大切なものを失うかもしれないよ。",
             )
           : `<section class="paper">
@@ -1039,6 +1317,7 @@ ${[
       );
     }
     const extras = {
+      plans: calendarPage,
       diary: () => home + diary(true),
       rules: promisePage,
       paper: promisePage,
@@ -1130,7 +1409,9 @@ ${[
       log("利息 ＋" + yen(s.goal), t);
     }
     function sender() {
-      return senderFor(s.team === "組織" && rand(3) === 0 ? "deputy" : "lead");
+      return senderFor(
+        s.team === "組織" && rand(3) === 0 ? otherStaff() : activeStaff(),
+      );
     }
     function senderFor(id) {
       return (s.team === "組織" ? staff[id].role + "・" : "") + staffName(id);
@@ -1144,8 +1425,7 @@ ${[
       delay = 1200 + rand(4500),
     ) {
       const due = t + delay;
-      const agent =
-        s.team === "組織" && who === senderFor("deputy") ? "deputy" : "lead";
+      const agent = who === senderFor("deputy") ? "deputy" : "lead";
       if (agent === "deputy" && ask) x = "記録を確認した。" + x;
       if (ask || x.startsWith("読んだ")) x = alias() + "、" + x;
       s.mail.unshift({
@@ -1211,6 +1491,7 @@ ${[
     }
     function fine(t) {
       let n = draw("fineAmount", [500, 1000, 1500, 2000, 2500], 2);
+      if (s.strictUntil >= D(t)) n = Math.round(n * 1.5);
       s.bal += n;
       log("罰金 ＋" + yen(n), t);
       msg("罰金" + yen(n) + "を加算した。", t, false);
@@ -1300,11 +1581,15 @@ ${[
           midnight,
           limit,
           s.next,
+          s.followUp?.at ?? Infinity,
           s.late === s.day ? Infinity : late,
         );
         if (at > t) break;
         changed = true;
-        if (at === midnight) {
+        if (at === s.followUp?.at) {
+          msg(s.followUp.line, at, false, senderFor(activeStaff()), false);
+          delete s.followUp;
+        } else if (at === midnight) {
           if (s.left) {
             let i = s.items.find((i) => !i.lost);
             if (i && rand(3) === 0) {
@@ -1319,6 +1604,7 @@ ${[
           }
           s.day++;
           interest(at);
+          schoolEvents(at);
         } else if (at === limit) settle(false, at, true);
         else if (at === late) {
           s.late = s.day;
@@ -1340,6 +1626,7 @@ ${[
               true,
             );
         } else {
+          dailyEvent(at);
           if (at >= t - day * 3)
             msg(
               draw("contact", [
@@ -1732,11 +2019,25 @@ ${[
       if (m.reply) return;
       m.reply = ["確認しました", "もう少し待ってください", "すみません"][n];
       const agent =
-        s.team === "組織" &&
-        (m.agent === "deputy" || (!m.agent && m.who.startsWith("管理課・")))
-          ? "deputy"
-          : "lead";
+        s.team !== "組織"
+          ? activeStaff()
+          : m.agent === "deputy" || (!m.agent && m.who.startsWith("管理課・"))
+            ? "deputy"
+            : "lead";
       m.sent = Date.now();
+      if (m.recall) {
+        const line =
+          m.reply === m.recall
+            ? "また同じ答えか。二つ並べて記録しておく。"
+            : m.reply === "もう少し待ってください"
+              ? "保留の印をつけた。前の返事も消えないぞ。"
+              : "前は「" +
+                m.recall +
+                "」、今度は「" +
+                m.reply +
+                "」。両方残しておく。";
+        s.followUp = { at: m.sent + hour * (2 + rand(5)), line };
+      }
       m.seenAt = m.sent + 1500 + rand(5000);
       msg(
         alias() + "、" + responseLine(agent, n, m),
@@ -1995,6 +2296,7 @@ ${[
             (s.left
               ? "あと " + yen(s.left) + "！ 一歩ずついこう♡"
               : "達成！ がんばったね♡") +
+            (reviewText() ? "<p>" + reviewText() + "</p>" : "") +
             (s.free ? "<p>次の成功報酬は0円</p>" : "") +
             (s.half === s.day ? "<p>本日の報酬は半額</p>" : "") +
             (used
@@ -2069,7 +2371,7 @@ ${[
         example();
         const toggle = () => {
           const el = app.querySelector(".deputy");
-          el.hidden = team.value !== "組織";
+          el.hidden = team.value !== "組織" && s?.primary !== "deputy";
           el.querySelector("input").disabled = el.hidden;
         };
         team.onchange = toggle;
@@ -2161,7 +2463,8 @@ ${[
     setInterval(() => {
       let t = Date.now();
       if (
-        (advance(t) && !["diary", "settings", "items"].includes(page)) ||
+        (advance(t) &&
+          !["diary", "settings", "items", "plans"].includes(page)) ||
         (s?.bal &&
           !s.job &&
           ["mail", "home"].includes(page) &&
