@@ -944,7 +944,7 @@
       return (
         home +
         box(`<h2>学校の予定</h2><small>日本時間。終了日も含むよ。予定名はおてがみに登場します。</small>
- <form onsubmit="addPlan(event)">
+ <form id="planForm" onsubmit="addPlan(event)">
  <label>種類<select name="kind"><option>学校行事</option><option>試験期間</option></select></label>
  <label>予定名<input name="title" required maxlength="60" placeholder="例：文化祭、前期試験"></label>
  <label>開始日<input name="begin" required type="date" value="${today}"></label>
@@ -964,26 +964,87 @@
                 esc(p.begin) +
                 " 〜 " +
                 esc(p.end) +
+                btn("予定を編集", "editPlan(" + i + ")") +
                 btn("予定を削除", "dropPlan(" + i + ")"),
             ),
           )
           .join("")
       );
     }
+    function editPlan(i) {
+      const form = document.getElementById("planForm");
+      for (const k of ["kind", "title", "begin", "end"])
+        form.elements.namedItem(k).value = s.plans[i][k];
+      form.dataset.edit = i;
+      form.querySelector("button").textContent = "変更を保存";
+      if (!form.querySelector("[type=button]")) {
+        const cancel = document.createElement("button");
+        cancel.type = "button";
+        cancel.textContent = "編集をやめる";
+        cancel.onclick = () => render();
+        form.append(cancel);
+      }
+      form.elements.namedItem("title").focus();
+    }
+    function eventHistory() {
+      const names = {
+        school: "学校の予定",
+        switch: "担当交代",
+        review: "契約見直し",
+        season: "季節の便り",
+        choice: "過去の返信",
+        item: "大切なもの",
+        follow: "その後",
+      };
+      const rows = s.mail
+        .filter((m) => m.eventKind && m.t <= Date.now())
+        .sort((a, b) => b.t - a.t);
+      return (
+        home +
+        box(
+          "<h2>出来事の記録</h2>" +
+            reviewText() +
+            "<p>届いたおてがみから、特別な出来事だけを残しています。</p>",
+        ) +
+        (rows
+          .map((m) =>
+            box(
+              "<b>" +
+                esc(names[m.eventKind]) +
+                "</b><br><small>" +
+                stamp(m.t) +
+                "　" +
+                esc(m.who) +
+                "</small><p>" +
+                esc(m.x) +
+                "</p>",
+            ),
+          )
+          .join("") || box("まだ記録はありません。"))
+      );
+    }
     function addPlan(e) {
       e.preventDefault();
+      const index = Number(e.target.dataset.edit);
       const p = Object.fromEntries(new FormData(e.target));
       p.title = p.title.trim();
       p.end ||= p.begin;
       if (!p.title || p.end < p.begin) return alert("予定名と期間を確認してね");
       if (
         (s.plans ??= []).some(
-          (a) => a.title === p.title && a.begin === p.begin && a.end === p.end,
+          (a, i) =>
+            i !== index &&
+            a.title === p.title &&
+            a.begin === p.begin &&
+            a.end === p.end,
         )
       )
         return alert("登録済みの予定です");
       p.created = Date.now();
-      s.plans.push(p);
+      if (Number.isInteger(index)) {
+        p.notified = s.plans[index].notified;
+        s.plans[index] = p;
+      } else s.plans.push(p);
       schoolEvents(p.created);
       save();
       go("plans");
@@ -1041,7 +1102,11 @@
         const b = document.createElement("button");
         b.textContent = isoDay(start) + " " + title;
         b.onclick = () => {
-          const f = app.querySelector("form").elements;
+          const form = document.getElementById("planForm");
+          delete form.dataset.edit;
+          form.querySelector("button").textContent = "予定を登録";
+          form.querySelector("[type=button]")?.remove();
+          const f = form.elements;
           f.title.value = title;
           f.begin.value = isoDay(start);
           f.end.value = isoDay(Math.max(start, finish ?? start));
@@ -1079,6 +1144,7 @@
           senderFor(activeStaff()),
           false,
         );
+        s.mail[0].eventKind = "school";
         p.notified = D(t);
         changed = true;
       }
@@ -1175,6 +1241,7 @@
               : "大事にしているらしいな。こっちの台帳には値段で載ってる。"),
         );
       } else return false;
+      s.mail[0].eventKind = type;
       return true;
     }
     function dailyEvent(t) {
@@ -1259,7 +1326,8 @@
             "</div><hr><small>その日の利息を返せたら達成。枠線は今日だよ。</small>",
         ) +
         btn("今月に戻る", "monthOffset=0;render()") +
-        btn("✦ 学校行事・試験の登録", "go('plans')")
+        btn("✦ 学校行事・試験の登録", "go('plans')") +
+        btn("出来事の記録", "go('events')")
       );
     }
     function promisePage() {
@@ -1318,6 +1386,7 @@ ${[
     }
     const extras = {
       plans: calendarPage,
+      events: eventHistory,
       diary: () => home + diary(true),
       rules: promisePage,
       paper: promisePage,
@@ -1588,6 +1657,7 @@ ${[
         changed = true;
         if (at === s.followUp?.at) {
           msg(s.followUp.line, at, false, senderFor(activeStaff()), false);
+          s.mail[0].eventKind = "follow";
           delete s.followUp;
         } else if (at === midnight) {
           if (s.left) {
@@ -2467,7 +2537,7 @@ ${[
           !["diary", "settings", "items", "plans"].includes(page)) ||
         (s?.bal &&
           !s.job &&
-          ["mail", "home"].includes(page) &&
+          ["mail", "home", "events"].includes(page) &&
           (s.mail.some((m) =>
             [m.t, m.typing, m.seenAt].some((a) => a > lastTick && a <= t),
           ) ||
