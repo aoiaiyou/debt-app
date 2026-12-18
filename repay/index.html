@@ -578,7 +578,7 @@
       return {
         title: school + (p.grade || "1年生"),
         lesson,
-        period: (n) => n + unit + "の" + lesson,
+        period: (n) => n + unit,
       };
     }
     function studentForm() {
@@ -1030,7 +1030,7 @@
       const today = isoDay(s.day);
       return (
         home +
-        box(`<h2>学校の予定</h2><small>日本時間で登録してね。行事名は表示専用。おてがみの内容は種類で変わるよ。</small>
+        box(`<h2>学校の予定</h2><small>日本時間で登録してね。行事名は表示専用。種類に合わせて「失うもの」とおてがみが変わるよ。</small>
 <form id="planForm" onsubmit="addPlan(event)">
 <label>行事名<input name="title" required maxlength="60" placeholder="例：秋のキャンパス祭"></label>
 <label>日付（開始日）<input name="begin" required type="date" value="${today}"></label>
@@ -1745,6 +1745,59 @@ ${[
       if (changed) save();
       return changed;
     }
+    const planLosses = {
+      学校行事: ["集合", "行事", "昼休み", "交流", "片付け", "休憩"],
+      試験期間: ["復習", "試験", "昼休み", "試験", "自習", "休憩"],
+      "模試・資格試験": ["受付", "受験", "休憩", "受験", "採点", "復習"],
+      "課題・レポート提出": [
+        "資料整理",
+        "下書き",
+        "昼休み",
+        "見直し",
+        "提出",
+        "休憩",
+      ],
+      "発表・プレゼン": ["準備", "発表", "休憩", "見学", "質疑", "交流"],
+      "実習・研修": ["集合", "実習", "昼休み", "研修", "記録", "復習"],
+      "文化祭・学園祭": [
+        "準備",
+        "見学",
+        "昼休み",
+        "自由時間",
+        "交流",
+        "片付け",
+      ],
+      "体育祭・球技大会": ["集合", "競技", "昼休み", "応援", "表彰", "休憩"],
+      "校外学習・遠足": ["出発", "見学", "昼食", "自由時間", "移動", "帰宅"],
+      "旅行・合宿": ["出発", "移動", "昼食", "自由時間", "散策", "夕食"],
+      "部活・サークル": ["集合", "練習", "休憩", "活動", "片付け", "交流"],
+      "大会・コンクール": ["受付", "練習", "休憩", "本番", "表彰", "交流"],
+      "面談・進路相談": ["準備", "相談", "昼休み", "面談", "資料整理", "休憩"],
+      "就活・面接": ["準備", "説明会", "昼休み", "面接", "移動", "振り返り"],
+      "式典・入学・卒業": ["集合", "式典", "昼食", "記念撮影", "交流", "食事"],
+      "休校・長期休暇": ["朝寝坊", "趣味", "昼食", "外出", "自由時間", "夕食"],
+      その他: ["支度", "用事", "昼休み", "予定", "休憩", "自由時間"],
+    };
+    function planLoss(d, k) {
+      if (k < 4 || k > 9) return;
+      const plans = plansOn(d);
+      if (!plans.length) return;
+      const p = plans[(k - 4) % plans.length];
+      const row = planLosses[p.kind];
+      if (!row) return;
+      const today = isoDay(d);
+      if (p.begin !== p.end) {
+        if (k === 4 && today !== p.begin)
+          return today === p.end ? "身支度" : "朝の時間";
+        if (k === 9 && today === p.end) return "帰宅";
+        if (k === 8 && today !== p.end) return "自由時間";
+        if (p.kind === "旅行・合宿" && today !== p.begin) {
+          if (k === 5) return "散策";
+          if (k === 7 && today === p.end) return "移動";
+        }
+      }
+      return row[k - 4];
+    }
     function slot(t) {
       let str = date(t),
         h = +str.slice(11, 13),
@@ -1763,20 +1816,22 @@ ${[
           "時〜" +
           (k + 1) * 2 +
           "時",
-        loss: [
-          "夜ふかし",
-          "夢の時間",
-          "二度寝",
-          "朝ごはん",
-          vac ? "旅行の準備" : off ? "朝寝坊" : student(s).period(1),
-          vac || off ? "お買い物" : student(s).period(2),
-          "お昼休み",
-          vac || off ? "友達との約束" : student(s).period(3),
-          "おやつ",
-          "趣味の時間",
-          "映画鑑賞",
-          "自由時間",
-        ][k],
+        loss:
+          planLoss(D(t), k) ??
+          [
+            "夜ふかし",
+            "睡眠",
+            "二度寝",
+            "朝ごはん",
+            vac ? "支度" : off ? "朝寝坊" : student(s).period(1),
+            vac || off ? "買い物" : student(s).period(2),
+            "お昼休み",
+            vac || off ? "約束" : student(s).period(3),
+            "おやつ",
+            "趣味",
+            "映画",
+            "自由時間",
+          ][k],
       };
     }
     const venues = [
