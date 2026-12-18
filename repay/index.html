@@ -269,6 +269,112 @@
     .plus {
       color: #b62b50;
     }
+
+    textarea {
+      border: 1px solid #efbdd2;
+      border-radius: 16px;
+      width: 100%;
+      padding: 12px;
+      font: inherit;
+      font-size: 16px;
+      color: inherit;
+    }
+    .moods,
+    .seals,
+    .days {
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      text-align: center;
+      gap: 4px;
+      margin: 12px 0;
+    }
+    .moods input {
+      position: absolute;
+      opacity: 0;
+      width: 1px;
+    }
+    .moods span {
+      display: block;
+      font-size: 24px;
+      border-radius: 14px;
+      padding: 6px 0;
+      cursor: pointer;
+    }
+    .moods small {
+      display: block;
+      font-size: 10px;
+    }
+    .moods input:checked + span,
+    .moods input:focus-visible + span,
+    .chosen {
+      background: #ffe0eb;
+      outline: 2px solid #e44380;
+    }
+    .seals div {
+      border: 2px dashed #ffc2d5;
+      border-radius: 50%;
+      aspect-ratio: 1;
+      display: grid;
+      align-content: center;
+      color: #b43167;
+      font-size: 12px;
+    }
+    .orb {
+      width: 110px;
+      height: 110px;
+      border-radius: 100%;
+      margin: 20px auto;
+      box-shadow:
+        inset -10px -10px 22px #75305130,
+        inset 12px 10px 20px #fff9,
+        0 10px 18px #893e621c;
+      color: white;
+      font-size: 62px;
+    }
+    .days {
+      grid-template-columns: repeat(7, 1fr);
+      gap: 2px;
+    }
+    .days div {
+      padding: 6px 0;
+      border-radius: 8px;
+      font-size: clamp(10px, 3vw, 13px);
+      background: #fff6fa;
+    }
+    .days .達成 {
+      background: #dcf6ec;
+      color: #086652;
+    }
+    .days .未達 {
+      color: #ad2442;
+      background: #ffe1e7;
+    }
+    .days .today {
+      outline: 2px solid #ae4080;
+    }
+    .row strong {
+      white-space: nowrap;
+    }
+    .paper {
+      font:
+        15px/1.9 "Yu Mincho",
+        "Hiragino Mincho ProN",
+        serif;
+      border: 5px double #aa9778;
+      border-radius: 2px;
+      background: #fffdf5;
+      color: #302821;
+    }
+    .paper h2 {
+      letter-spacing: 0.2em;
+      margin: 22px 0;
+    }
+    .amount {
+      text-align: center;
+      border-block: 1px solid;
+      font-size: 21px;
+      margin: 22px auto;
+    }
   </style>
   <main>
     <header>りぺい♡<small>✦　体験版　✦</small></header>
@@ -329,6 +435,281 @@
       render();
       scrollTo(0, 0);
     }
+    const parties = [
+      ["borrower", "借主の名前", "花咲 ひより"],
+      ["borrowAddr", "借主の住所", "花咲市さくら町1丁目2番3号"],
+      ["lender", "貸主の名前", "星野 つばき"],
+      ["lendAddr", "貸主の住所", "星空市月見町4丁目5番6号"],
+    ];
+    function partyForm() {
+      return (
+        "<hr><h2>お約束の登場人物</h2><small>ゲーム用の架空の名前と住所を使ってね。実在の個人情報は入力しないでください。</small>" +
+        parties
+          .map(
+            ([key, label, value]) =>
+              "<label>" +
+              label +
+              '<input autocomplete="off" required pattern=".*\\S.*" maxlength="80" name="' +
+              key +
+              '" value="' +
+              esc(s?.[key] || value) +
+              '"></label>',
+          )
+          .join("")
+      );
+    }
+    const moods = [
+      ["😄", "うれしい", "その笑顔に花まるをあげちゃう！"],
+      ["😌", "ほっとした", "ほっとする時間って、なんだかいいね♡"],
+      ["😢", "かなしい", "涙のぶんだけ、ハートを送るね♡"],
+      ["😤", "もやもや", "もやもやも、ここにぺたっと貼っておこう！"],
+      ["😴", "つかれた", "今日のあなたにも、おつかれさまの星ひとつ☆"],
+    ];
+    function post(e) {
+      e.preventDefault();
+      let f = new FormData(e.target),
+        body = f.get("body").trim();
+      if (!body) return alert("ひとこと書いてね");
+      (s.notes ??= []).unshift({ body, mood: +f.get("mood"), t: Date.now() });
+      save();
+      render();
+    }
+    function diary() {
+      return (
+        home +
+        box(
+          '<h2>つぶやき</h2><form onsubmit="post(event)"><div class="moods">' +
+            moods
+              .map(
+                ([icon, name], i) =>
+                  '<label><input type="radio" required name="mood" value="' +
+                  i +
+                  '"><span>' +
+                  icon +
+                  "<small>" +
+                  name +
+                  "</small></span></label>",
+              )
+              .join("") +
+            '</div><textarea name="body" required rows="3" placeholder="いまの気持ちは？"></textarea><small>このブラウザだけのメモ。担当者には届きません。</small><button class="primary">つぶやく</button></form>',
+        ) +
+        (s.notes || [])
+          .map(({ mood, body, t }) =>
+            box(
+              moods[mood][0] +
+                " <small>" +
+                stamp(t) +
+                '</small><p style="white-space:pre-wrap">' +
+                esc(body) +
+                "</p><b>りぺい♡</b> " +
+                moods[mood][2],
+            ),
+          )
+          .join("")
+      );
+    }
+    function stampToday() {
+      if (!s?.bal || document.hidden) return;
+      const d = D(Date.now());
+      s.visits ??= [];
+      if (!s.visits.includes(d)) {
+        s.visits.push(d);
+        save();
+      }
+    }
+    function stamps() {
+      let visits = s.visits || [],
+        n = visits.length,
+        base = Math.floor(Math.max(n - 1, 0) / 10) * 10;
+      let levels = [
+        [1, "はじめの一歩"],
+        [3, "ふたばの新人"],
+        [7, "こつこつ名人"],
+        [14, "きらきら常連"],
+        [30, "月のプリンセス"],
+        [60, "星空のクイーン"],
+      ];
+      let next = levels.find(([goal]) => goal > n);
+      return (
+        home +
+        hero(
+          "<small>累計 " +
+            n +
+            " 日</small><h2>" +
+            (levels.filter(([goal]) => goal <= n).at(-1)?.[1] ||
+              "はじめの一歩") +
+            "</h2>" +
+            (next ? "あと" + (next[0] - n) + "日で次の称号♡" : "最高ランク♡"),
+        ) +
+        box(
+          '<h2>ログインスタンプ</h2><div class="seals">' +
+            Array.from(
+              { length: 10 },
+              (_, i) =>
+                "<div>" +
+                (visits[base + i]
+                  ? "🌸<br>" +
+                    new Date(visits[base + i] * day).toISOString().slice(5, 10)
+                  : base + i + 1) +
+                "</div>",
+            ).join("") +
+            "</div><hr><small>日本時間で1日1個。ランクアップで変わるのは称号だけだよ。</small>",
+        )
+      );
+    }
+    function fortune() {
+      let [name, color] = [
+        ["さくらピンク", "#ffafc8"],
+        ["ミント", "#8cdec9"],
+        ["ラベンダー", "#c6adff"],
+        ["はちみつ色", "#ffce59"],
+        ["空色", "#8ccfff"],
+        ["コーラル", "#ff9389"],
+        ["ライム", "#cce982"],
+      ][s.day % 7];
+      return (
+        home +
+        box(
+          '<center><h2>✦ きょうの占い ✦</h2><hr>ラッキーカラー<div class="orb" style="background-color:' +
+            color +
+            '">✧</div><h2>' +
+            name +
+            "</h2><hr>ラッキーアイテム<h2>" +
+            [
+              "小さな手鏡",
+              "白いマグカップ",
+              "星のしおり",
+              "リボン",
+              "花柄のポーチ",
+              "銀の鍵",
+              "ガラスのペン",
+              "水玉の傘",
+              "赤い手帳",
+            ][s.day % 9] +
+            "</h2></center>",
+        )
+      );
+    }
+    let monthOffset = 0;
+    function calendar() {
+      const now = new Date(s.day * day),
+        y = now.getUTCFullYear(),
+        m = now.getUTCMonth() + monthOffset;
+      const first = new Date(Date.UTC(y, m, 1)),
+        totals = {};
+      let prev = +s.debt;
+      for (let [t, x, n] of [...s.log].reverse()) {
+        let diff = n - prev;
+        prev = n;
+        if (x.startsWith("利息 ＋")) totals[D(t)] = diff;
+        else if (diff < 0 && D(t) in totals) totals[D(t)] += diff;
+      }
+      let cells =
+        [..."日月火水木金土"]
+          .map((x) => "<strong>" + x + "</strong>")
+          .join("") + "<i></i>".repeat(first.getUTCDay());
+      for (
+        let d = first.getTime() / day;
+        d < Date.UTC(y, m + 1, 1) / day;
+        d++
+      ) {
+        let left = d === s.day ? s.left : totals[d],
+          status =
+            left == null
+              ? ""
+              : left <= 0
+                ? "達成"
+                : d === s.day
+                  ? "進行中"
+                  : "未達";
+        cells +=
+          '<div class="' +
+          (d === s.day ? "today " : "") +
+          status +
+          '">' +
+          new Date(d * day).getUTCDate() +
+          "<br>" +
+          status +
+          "</div>";
+      }
+      return (
+        home +
+        box(
+          '<h2>返済カレンダー</h2><div class="row">' +
+            btn("‹ 前月", "monthOffset--;render()") +
+            "<strong>" +
+            first.getUTCFullYear() +
+            "年" +
+            (first.getUTCMonth() + 1) +
+            "月</strong>" +
+            btn("翌月 ›", "monthOffset++;render()") +
+            '</div><div class="days">' +
+            cells +
+            "</div><hr><small>その日の利息を返せたら達成。枠線は今日だよ。</small>",
+        ) +
+        btn("今月に戻る", "monthOffset=0;render()")
+      );
+    }
+    function promisePage() {
+      let [a, b, c, d] = parties.map(([key, , v]) => esc(s[key] || v)),
+        start = date(s.log.at(-1)[0]).slice(0, 10).split("-"),
+        amount = yen(+s.debt);
+      let tabs =
+        '<div class="grid">' +
+        btn("お約束", "go('rules')", page === "rules" ? "chosen" : "") +
+        btn("借用書", "go('paper')", page === "paper" ? "chosen" : "") +
+        "</div>";
+      return (
+        home +
+        tabs +
+        (page === "rules"
+          ? box(
+              "<h2>ふたりのお約束 ♡</h2>" +
+                a +
+                " → " +
+                c +
+                "<hr>借りた額　" +
+                amount +
+                "<br>日利　" +
+                s.rate +
+                "％<br>理由　" +
+                esc(s.why) +
+                "<hr>① 今日の利息は日付が変わるまでに返そう。<hr>② おてがみは既読無視しないでね。<hr>③ お仕事は60分以内に結果を報告しよう。<hr>④ 失敗や未達で罰金や品物の処分があるよ。",
+            )
+          : '<section class="paper"><center>架空の契約書　／　法的効力なし<h2>金銭借用証書</h2></center>' +
+            c +
+            '　殿<p class="amount">金　' +
+            amount +
+            "　也</p>借主は、下記の条件により上記金額を借り受けたことを確認する。<p>第１条（借入事由）<br>" +
+            esc(s.why) +
+            "</p><p>第２条（利息）<br>日利 " +
+            s.rate +
+            "％。初日は借入時、以降は日本時間午前零時の残高に対して計上し、１円未満を切り上げる。</p><p>第３条（弁済）<br>報酬および登録品の処分額を弁済に充て、当日分の利息に優先して充当する。残高が零となった時点で本契約は終了する。</p><p>第４条（特約）<br>報告の不履行等により、ゲーム内の罰金、報酬減額または登録品の処分が生じることがある。</p><hr>" +
+            start[0] +
+            "年" +
+            start[1] +
+            "月" +
+            start[2] +
+            "日<p>貸主（甲）　" +
+            c +
+            "<br>住所　" +
+            d +
+            "</p><p>借主（乙）　" +
+            a +
+            "<br>住所　" +
+            b +
+            "</p></section>")
+      );
+    }
+    const extras = {
+      stamps,
+      diary,
+      fortune,
+      calendar,
+      rules: promisePage,
+      paper: promisePage,
+    };
+
     function setup() {
       return (
         hero(
@@ -355,6 +736,7 @@
                 (s.until || "") +
                 '"></label>'
               : "<small>初日分の利息は開始時に加算。実際のお金は使いません。</small>") +
+            partyForm() +
             '<button class="primary">' +
             (s ? "保存する" : "はじめる ♡") +
             "</button></form>",
@@ -843,6 +1225,7 @@
             btn("成功", "finish(true)", "primary") +
             btn("失敗", "finish(false)"),
         );
+      if (extras[page]) return extras[page]();
       if (page === "settings")
         return setup() + btn("試作版をリセット", "reset()");
       if (page === "items")
@@ -923,7 +1306,12 @@
         ) +
         btn("🎀 大切なもの", "go('items')") +
         btn("📖 返済通帳", "go('log')") +
+        btn("🌸 スタンプ", "go('stamps')") +
+        btn("💭 つぶやき", "go('diary')") +
+        btn("🔮 占い", "go('fortune')") +
+        btn("📅 カレンダー", "monthOffset=0;go('calendar')") +
         "</div>" +
+        btn("💌 お約束・借用書", "go('rules')") +
         btn("⚙ せってい", "go('settings')") +
         "<p></p>"
       );
@@ -936,6 +1324,7 @@
       }
     }
     function render() {
+      stampToday();
       const old = document.querySelector(".thread");
       const top = old?.scrollTop,
         follow = !old || old.scrollHeight - old.clientHeight - top < 40;
@@ -1014,12 +1403,15 @@
     render();
     let lastTick = Date.now();
     document.addEventListener("visibilitychange", () => {
-      if (!document.hidden && page === "mail") render();
+      if (!document.hidden) {
+        stampToday();
+        if (page === "mail") render();
+      }
     });
     setInterval(() => {
       let t = Date.now();
       if (
-        advance(t) ||
+        (advance(t) && !["diary", "settings", "items"].includes(page)) ||
         (s?.bal &&
           !s.job &&
           ["mail", "home"].includes(page) &&
@@ -1031,6 +1423,7 @@
       )
         render();
       clock();
+      if (D(lastTick) !== D(t)) stampToday();
       lastTick = t;
     }, 500);
   </script>
