@@ -537,7 +537,7 @@
       lead: {
         name: "黒瀬 律",
         role: "回収課",
-        bio: "38歳。元営業所長。短気で、言い訳を聞く前に話を遮る。腕時計を机に置き、報告時刻を分単位でノートに書く。",
+        bio: "38歳。組織の闇金部門で回収を仕切る元営業所長。短気で、言い訳を聞く前に話を遮る。腕時計を机に置き、報告時刻を分単位でノートに書く。",
         lines: [
           "なら行動で示せ。次は数字で答えろ。",
           "待つとは言ってないぞ。時計を見ろ！",
@@ -547,7 +547,7 @@
       deputy: {
         name: "榊 透",
         role: "管理課",
-        bio: "32歳。経理から異動した記録担当。銀縁の眼鏡に紺のベスト。こちらの言葉を復唱してから、通帳の数字と照らし合わせる。",
+        bio: "32歳。組織の裏帳簿を預かる元経理。銀縁の眼鏡に紺のベスト。こちらの言葉を復唱してから、通帳の数字と照らし合わせる。",
         lines: [
           "「確認しました」か。なら残額を言えるな？",
           "「もう少し」じゃ記録できない。何分だ。",
@@ -596,7 +596,7 @@
     }
     function profile() {
       return (
-        '<details class="profile"><summary>担当者プロフィール</summary>' +
+        '<details class="profile"><summary>担当者プロフィール</summary><p>反社会的勢力が運営する闇金の回収担当。あなたの登録区分は「学生」。</p>' +
         (s.team === "組織" ? ["lead", "deputy"] : ["lead"])
           .map(
             (id) =>
@@ -615,7 +615,7 @@
     }
     function partyForm() {
       return (
-        "<hr><h2>お約束の登場人物</h2><small>ゲーム用の架空の名前と住所を使ってね。実在の個人情報は入力しないでください。</small>" +
+        "<hr><h2>お約束の登場人物</h2><p>借主は学生。貸主は反社会的勢力が運営する闇金です。</p><small>ゲーム用の架空の名前と住所を使ってね。実在の個人情報は入力しないでください。</small>" +
         parties
           .map(
             ([key, label, value]) =>
@@ -892,7 +892,7 @@ ${[
               : '<div class="row"><label>借金の額（円）<input required name="debt" type="number" min="1" max="99999999" value="500000"></label><label>日利（％）<input required name="rate" type="number" min="0" max="10" step=".01" value="1"></label></div>') +
             '<label>借金の理由<input name="why" required maxlength="40" value="' +
             esc(s?.why ?? "知人の借金を肩代わり") +
-            '"></label><label>管理体制<select name="team"><option>個人</option><option ' +
+            '"></label><label>管理体制（個人は担当1人、組織は複数人）<select name="team"><option>個人</option><option ' +
             (s?.team === "組織" ? "selected" : "") +
             '>組織</option></select></label><label>お仕事の基本報酬（円）<input name="base" required type="number" min="100" max="9999999" value="' +
             (s?.base ?? 10000) +
@@ -937,7 +937,7 @@ ${[
       if (fresh) {
         interest(t);
         msg(
-          "担当の" + staffName("lead") + "だ。今日の分、いくらか確認したか？",
+          "担当の" + staffName("lead") + "だ。学生だってのは聞いてる。今日の分、いくらか確認したか？",
           t,
           true,
           senderFor("lead"),
@@ -1104,7 +1104,7 @@ ${[
                 +date(at).slice(11, 13) < 12
                   ? "今日の予定を出せ。"
                   : "進み具合を報告しろ。",
-                "次の報告はいつだ？",
+                "学生でも締めは同じだ。次の報告はいつだ？",
                 s.left
                   ? "まだ" + yen(s.left) + "残ってるぞ。"
                   : "今日の分は確認した。",
