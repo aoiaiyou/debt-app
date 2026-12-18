@@ -375,6 +375,81 @@
       font-size: 21px;
       margin: 22px auto;
     }
+
+    .paper {
+      background: #fffef9;
+      border: 1px solid #d0caba;
+      padding: clamp(16px, 5vw, 32px);
+      font-size: 14px;
+      line-height: 1.9;
+      box-shadow: 0 5px 15px #83596618;
+      border-radius: 0;
+    }
+    .paper h2 {
+      text-align: center;
+      font-size: 21px;
+      margin: 8px auto 22px;
+    }
+    .paper .issued {
+      text-align: right;
+    }
+    .paper .to {
+      border-bottom: 1px solid;
+      width: fit-content;
+      margin: 14px 0;
+    }
+    .paper .amount {
+      font-weight: bold;
+      border-block: 3px double;
+      font-size: 20px;
+    }
+    .paper h3 {
+      font-size: 14px;
+      margin: 18px 0 0;
+    }
+    .paper p {
+      font-weight: 400;
+      margin: 0 0 12px;
+    }
+    .sign {
+      border-top: 1px solid #aca697;
+      margin-top: 24px;
+      padding-top: 10px;
+    }
+    .sign div {
+      border-bottom: 1px dotted #bdb69d;
+      padding: 5px;
+    }
+    .daily .hero {
+      margin-bottom: -19px;
+      border-radius: 24px 24px 0 0;
+    }
+    .daily .hero + section {
+      border-radius: 0 0 24px 24px;
+    }
+    .daily center {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      align-items: center;
+      font-size: 12px;
+    }
+    .daily center hr {
+      display: none;
+    }
+    .daily center h2:first-child {
+      grid-column: span 2;
+    }
+    .daily .orb {
+      grid-row: 2/6;
+      grid-column: 1;
+      margin: 0 auto;
+      width: 88px;
+      height: 88px;
+      font-size: 50px;
+    }
+    .daily center h2 {
+      font-size: 16px;
+    }
   </style>
   <main>
     <header>りぺい♡<small>✦　体験版　✦</small></header>
@@ -472,11 +547,11 @@
       if (!body) return alert("ひとこと書いてね");
       (s.notes ??= []).unshift({ body, mood: +f.get("mood"), t: Date.now() });
       save();
+      e.target.reset();
       render();
     }
-    function diary() {
+    function diary(all = false) {
       return (
-        home +
         box(
           '<h2>つぶやき</h2><form onsubmit="post(event)"><div class="moods">' +
             moods
@@ -493,7 +568,7 @@
               .join("") +
             '</div><textarea name="body" required rows="3" placeholder="いまの気持ちは？"></textarea><small>このブラウザだけのメモ。担当者には届きません。</small><button class="primary">つぶやく</button></form>',
         ) +
-        (s.notes || [])
+        (all ? s.notes || [] : (s.notes || []).slice(0, 1))
           .map(({ mood, body, t }) =>
             box(
               moods[mood][0] +
@@ -505,7 +580,10 @@
                 moods[mood][2],
             ),
           )
-          .join("")
+          .join("") +
+        (!all && s.notes?.length > 1
+          ? btn("以前のつぶやきも見る", "go('diary')")
+          : "")
       );
     }
     function stampToday() {
@@ -531,7 +609,6 @@
       ];
       let next = levels.find(([goal]) => goal > n);
       return (
-        home +
         hero(
           "<small>累計 " +
             n +
@@ -567,27 +644,24 @@
         ["コーラル", "#ff9389"],
         ["ライム", "#cce982"],
       ][s.day % 7];
-      return (
-        home +
-        box(
-          '<center><h2>✦ きょうの占い ✦</h2><hr>ラッキーカラー<div class="orb" style="background-color:' +
-            color +
-            '">✧</div><h2>' +
-            name +
-            "</h2><hr>ラッキーアイテム<h2>" +
-            [
-              "小さな手鏡",
-              "白いマグカップ",
-              "星のしおり",
-              "リボン",
-              "花柄のポーチ",
-              "銀の鍵",
-              "ガラスのペン",
-              "水玉の傘",
-              "赤い手帳",
-            ][s.day % 9] +
-            "</h2></center>",
-        )
+      return box(
+        '<center><h2>✦ きょうの占い ✦</h2><hr>ラッキーカラー<div class="orb" style="background-color:' +
+          color +
+          '">✧</div><h2>' +
+          name +
+          "</h2><hr>ラッキーアイテム<h2>" +
+          [
+            "小さな手鏡",
+            "白いマグカップ",
+            "星のしおり",
+            "リボン",
+            "花柄のポーチ",
+            "銀の鍵",
+            "ガラスのペン",
+            "水玉の傘",
+            "赤い手帳",
+          ][s.day % 9] +
+          "</h2></center>",
       );
     }
     let monthOffset = 0;
@@ -633,7 +707,6 @@
           "</div>";
       }
       return (
-        home +
         box(
           '<h2>返済カレンダー</h2><div class="row">' +
             btn("‹ 前月", "monthOffset--;render()") +
@@ -646,8 +719,7 @@
             '</div><div class="days">' +
             cells +
             "</div><hr><small>その日の利息を返せたら達成。枠線は今日だよ。</small>",
-        ) +
-        btn("今月に戻る", "monthOffset=0;render()")
+        ) + btn("今月に戻る", "monthOffset=0;render()")
       );
     }
     function promisePage() {
@@ -674,38 +746,37 @@
                 s.rate +
                 "％<br>理由　" +
                 esc(s.why) +
-                "<hr>① 今日の利息は日付が変わるまでに返そう。<hr>② おてがみは既読無視しないでね。<hr>③ お仕事は60分以内に結果を報告しよう。<hr>④ 失敗や未達で罰金や品物の処分があるよ。",
+                "<hr>① 今日の利息は日付が変わるまでに返そう。<hr>② おてがみは既読無視しないでね。<hr>③ お仕事は60分以内に結果を報告しよう。<hr>④ 失敗や未達で罰金や大切なものを失うかもしれないよ。",
             )
-          : '<section class="paper"><center>架空の契約書　／　法的効力なし<h2>金銭借用証書</h2></center>' +
-            c +
-            '　殿<p class="amount">金　' +
-            amount +
-            "　也</p>借主は、下記の条件により上記金額を借り受けたことを確認する。<p>第１条（借入事由）<br>" +
-            esc(s.why) +
-            "</p><p>第２条（利息）<br>日利 " +
-            s.rate +
-            "％。初日は借入時、以降は日本時間午前零時の残高に対して計上し、１円未満を切り上げる。</p><p>第３条（弁済）<br>報酬および登録品の処分額を弁済に充て、当日分の利息に優先して充当する。残高が零となった時点で本契約は終了する。</p><p>第４条（特約）<br>報告の不履行等により、ゲーム内の罰金、報酬減額または登録品の処分が生じることがある。</p><hr>" +
-            start[0] +
-            "年" +
-            start[1] +
-            "月" +
-            start[2] +
-            "日<p>貸主（甲）　" +
-            c +
-            "<br>住所　" +
-            d +
-            "</p><p>借主（乙）　" +
-            a +
-            "<br>住所　" +
-            b +
-            "</p></section>")
+          : `<section class="paper">
+<h2>金銭借用証書</h2>
+<div class="issued">${+start[0]}年${+start[1]}月${+start[2]}日</div>
+<div class="to">${c}　殿</div>
+<p class="amount">金　${Number(s.debt).toLocaleString("ja-JP")} 円　也</p>
+<p>借主（以下「乙」という。）は、本日、貸主（以下「甲」という。）より上記金員を確かに借り受けました。乙は、次の条項に従い弁済いたします。</p>
+<h3>第１条（借入事由）</h3>
+<p>${esc(s.why)}</p>
+<h3>第２条（利息）</h3>
+<p>利率は日利${Number(s.rate)}％とし、借入当日は元金に対し、翌日以降は毎日午前零時（日本時間）の残高に対して計算する。１円未満の端数は切り上げる。</p>
+<h3>第３条（弁済期及び方法）</h3>
+<p>乙は当日分の利息を当日中に弁済する。報酬及び登録品の処分代金は、当日分の利息、その他の残債の順に充当し、返済通帳に記録する。</p>
+<h3>第４条（特約）</h3>
+<p>業務の失敗、報告の遅滞又は弁済額の不足が生じた場合、甲は所定の罰金の加算、報酬の減額又は登録品の処分を行うことがある。処分済みの品は返還しない。</p>
+<p>以上、借用の証として本証書を差し入れます。</p>
+${[
+  ["貸主（甲）", d, c],
+  ["借主（乙）", b, a],
+]
+  .map(
+    ([role, addr, name]) =>
+      `<div class="sign"><strong>${role}</strong><div>住所　${addr}</div><div>氏名　${name}　㊞</div></div>`,
+  )
+  .join("")}
+</section>`)
       );
     }
     const extras = {
-      stamps,
-      diary,
-      fortune,
-      calendar,
+      diary: () => home + diary(true),
       rules: promisePage,
       paper: promisePage,
     };
@@ -1306,13 +1377,15 @@
         ) +
         btn("🎀 大切なもの", "go('items')") +
         btn("📖 返済通帳", "go('log')") +
-        btn("🌸 スタンプ", "go('stamps')") +
-        btn("💭 つぶやき", "go('diary')") +
-        btn("🔮 占い", "go('fortune')") +
-        btn("📅 カレンダー", "monthOffset=0;go('calendar')") +
         "</div>" +
         btn("💌 お約束・借用書", "go('rules')") +
         btn("⚙ せってい", "go('settings')") +
+        '<div class="daily">' +
+        stamps() +
+        fortune() +
+        diary() +
+        calendar() +
+        "</div>" +
         "<p></p>"
       );
     }
@@ -1329,7 +1402,16 @@
       const top = old?.scrollTop,
         follow = !old || old.scrollHeight - old.clientHeight - top < 40;
       observer.disconnect();
+      const draft = app.querySelector(".moods")?.closest("form");
+      const focus = draft?.contains(document.activeElement)
+        ? document.activeElement
+        : null;
       app.innerHTML = view();
+      const fresh = app.querySelector(".moods")?.closest("form");
+      if (draft && fresh) {
+        fresh.replaceWith(draft);
+        focus?.focus({ preventScroll: true });
+      }
       const list = document.querySelector(".thread");
       if (list) {
         list.scrollTop = follow ? list.scrollHeight : top;
