@@ -474,12 +474,60 @@
       padding: 10px;
       font-size: 13px;
     }
+    [hidden] {
+      display: none !important;
+    }
+    #syncButton {
+      width: auto;
+      font-size: 12px;
+      margin: 4px 8px;
+      padding: 6px 12px;
+    }
+    #syncState {
+      overflow-wrap: anywhere;
+    }
   </style>
   <main>
     <header>りぺい♡<small>✦　体験版　✦</small></header>
+    <div style="text-align: center">
+      <small id="syncState" role="status">このブラウザに保存</small>
+      <button id="syncButton" onclick="cloudSettings()">クラウドセーブ</button>
+      <button id="retryCloud" hidden onclick="location.reload()">
+        再読み込み
+      </button>
+    </div>
+    <section
+      id="cloudPanel"
+      hidden
+      style="padding: 16px; background: white; border-radius: 18px"
+    >
+      <div id="connectCloud">
+        <b>端末をつなぐ</b>
+        <p>
+          最初は続きがある端末で設定してください。初回だけ、自分の Firebase
+          のウェブ設定を貼り付けます。設定はこのブラウザに保存されます。
+        </p>
+        <textarea
+          id="cloudInput"
+          aria-label="Firebase設定"
+          placeholder="const firebaseConfig = { … }"
+          rows="3"
+          autocomplete="off"
+        ></textarea>
+        <button class="primary" onclick="prepareCloud()">接続先を確認</button>
+      </div>
+      <button id="googleLogin" class="primary" hidden>Google でログイン</button>
+      <button id="disconnectCloud" hidden onclick="disconnectCloud()">
+        この端末の同期を解除
+      </button>
+      <button id="cancelCloud" onclick="ui('cloudPanel').hidden = true">
+        閉じる
+      </button>
+    </section>
     <div id="app"></div>
     <footer>
-      架空の返済ゲーム · このブラウザだけに保存<br />日本時間で進行します
+      架空の返済ゲーム · <span id="memoInfo">端末内に保存</span
+      ><br />日本時間で進行します
     </footer>
   </main>
   <script>
@@ -522,7 +570,313 @@
       app.textContent = "保存データを読み込めません。";
       throw Error();
     }
+    function parseCloud(text) {
+      const cfg = {};
+      for (const k of ["apiKey", "projectId", "authDomain", "appId"]) {
+        cfg[k] = text.match(
+          new RegExp("\\b" + k + "[\"']?\\s*:\\s*[\"']([a-zA-Z0-9:_.-]+)[\"']"),
+        )?.[1];
+        if (!cfg[k]) return;
+      }
+      if (
+        !/^[a-z][a-z0-9-]{4,29}$/.test(cfg.projectId) ||
+        cfg.authDomain !== cfg.projectId + ".firebaseapp.com" ||
+        !cfg.apiKey.startsWith("AIza")
+      )
+        return;
+      return cfg;
+    }
+    const cloudKey = key + "-firebase",
+      ui = (id) => document.getElementById(id);
+    let cfg = JSON.parse(localStorage.getItem(cloudKey)),
+      paused = !!cfg,
+      cloud = null,
+      pending = false,
+      offset = 0;
+    const now = () => Date.now() + offset;
+    function statusText(x) {
+      ui("syncState").textContent = x;
+    }
+    function freeze(value) {
+      paused = value;
+      app.inert = value;
+    }
+    function blockCloud(reason) {
+      freeze(true);
+      app.hidden = true;
+      observer.disconnect();
+      statusText(reason);
+      ui("retryCloud").hidden = false;
+    }
+    function cloudSettings() {
+      if (paused && !cloud) return;
+      ui("cloudPanel").hidden = false;
+      ui("connectCloud").hidden = !!cloud;
+      ui("disconnectCloud").hidden = !localStorage.getItem(cloudKey);
+      ui("cancelCloud").hidden = paused;
+      ui("cloudInput").value = "";
+      ui("cloudPanel").scrollIntoView();
+    }
+    async function disconnectCloud() {
+      if (
+        pending ||
+        !confirm(
+          "このブラウザの同期を解除しますか？ クラウドの保存は残り、端末には同期前のデータが表示されます。",
+        )
+      )
+        return;
+      freeze(true);
+      if (cloud) {
+        cloud.stop?.();
+        await cloud.logout();
+      }
+      localStorage.removeItem(cloudKey);
+      location.reload();
+    }
+    function cloudError(e) {
+      return e.code === "permission-denied"
+        ? "アクセスできません。初回設定と同じGoogleアカウントとルールを確認してください。"
+        : e.code === "auth/unauthorized-domain"
+          ? "Firebase の承認済みドメインを確認してください。"
+          : e.code === "auth/popup-blocked"
+            ? "ポップアップを許可して再試行してください。"
+            : e.message === "size"
+              ? "保存容量の上限に達しました。"
+              : "接続できません。通信とアカウントを確認してください。 " +
+                (e.code || "");
+    }
+    async function prepareCloud(auto = false) {
+      if (pending || cloud || (!auto && paused)) return;
+      if (!auto) {
+        cfg = parseCloud(ui("cloudInput").value);
+        if (!cfg)
+          return statusText("Firebaseのウェブ設定コードを貼り付けてください。");
+        if (
+          !confirm(
+            "接続先は " +
+              cfg.projectId +
+              " です。自分のプロジェクトであることを確認してください。",
+          )
+        )
+          return;
+      }
+      freeze(true);
+      app.hidden = true;
+      ui("cloudPanel").hidden = false;
+      ui("connectCloud").hidden = true;
+      ui("cancelCloud").hidden = true;
+      ui("disconnectCloud").hidden = true;
+      ui("cloudInput").value = "";
+      statusText("Googleログインを準備中…");
+      try {
+        const base = "https://www.gstatic.com/firebasejs/13.5.1/";
+        const [sdk, A, F] = await Promise.all(
+          ["app", "auth", "firestore"].map(
+            (n) => import(base + "firebase-" + n + ".js"),
+          ),
+        );
+        const project = sdk.initializeApp(cfg, "repay-sync");
+        const auth = A.getAuth(project);
+        const db = F.getFirestore(project),
+          ref = F.doc(db, "repay", "main");
+        const logout = () => A.signOut(auth);
+        const login = ui("googleLogin");
+        async function open(user) {
+          login.hidden = true;
+          statusText("クラウドの保存を確認中…");
+          try {
+            if (!user) {
+              const provider = new A.GoogleAuthProvider();
+              provider.setCustomParameters({ prompt: "select_account" });
+              user = (await A.signInWithPopup(auth, provider)).user;
+            }
+            let snap = await F.getDocFromServer(ref);
+            if (!snap.exists()) {
+              const question = s
+                ? "この端末のセーブをクラウドに移しますか？ 設定の名前・住所、つぶやき、履歴も含みます。"
+                : "クラウドは空です。新しく始めますか？ ほかの端末に続きがある場合はキャンセルし、そちらから先に移行してください。";
+              if (!confirm(user.email + "\n" + question)) {
+                await logout();
+                location.reload();
+                return;
+              }
+              const initial = serializeCloud();
+              await F.runTransaction(db, async (tx) => {
+                const current = await tx.get(ref);
+                if (current.exists()) throw Error("conflict");
+                tx.set(ref, {
+                  rev: 1,
+                  data: initial,
+                  clock: F.serverTimestamp(),
+                });
+              });
+            } else {
+              if (
+                !auto &&
+                !confirm(
+                  user.email +
+                    "\nクラウドの続きを開きますか？ この端末の元のセーブは別に残り、合算されません。",
+                )
+              ) {
+                await logout();
+                location.reload();
+                return;
+              }
+              decodeCloud(snap.data());
+              await F.runTransaction(db, async (tx) => {
+                const existing = await tx.get(ref);
+                if (!existing.exists()) throw Error("conflict");
+                tx.update(ref, { clock: F.serverTimestamp() });
+              });
+            }
+            snap = await F.getDocFromServer(ref);
+            const state = snap.data();
+            offset = state.clock.toMillis() - Date.now();
+            s = decodeCloud(state);
+            localStorage.setItem(cloudKey, JSON.stringify(cfg));
+            cloud = { F, db, ref, rev: state.rev, logout };
+            ui("cloudPanel").hidden = true;
+            ui("retryCloud").hidden = true;
+            ui("syncButton").textContent = "同期設定";
+            ui("memoInfo").textContent = "設定・つぶやき・履歴も同期されます。";
+            app.hidden = false;
+            freeze(false);
+            statusText("☁ 同期済み");
+            page = "home";
+            result = "";
+            advance(now());
+            render();
+            cloud.stop = F.onSnapshot(
+              ref,
+              { includeMetadataChanges: true },
+              (doc) => {
+                if (doc.metadata.hasPendingWrites || pending || paused) return;
+                if (doc.metadata.fromCache) {
+                  statusText("通信を確認中… 接続が戻るまで操作を停止します");
+                  ui("retryCloud").hidden = false;
+                  app.inert = true;
+                  return;
+                }
+                app.inert = false;
+                ui("retryCloud").hidden = true;
+                try {
+                  const remote = doc.data();
+                  if (remote.rev > cloud.rev) {
+                    s = decodeCloud(remote);
+                    cloud.rev = remote.rev;
+                    page = "home";
+                    result = "";
+                    advance(now());
+                    render();
+                  }
+                  if (!pending) statusText("☁ 同期済み");
+                } catch {
+                  blockCloud(
+                    "保存データを確認できません。再接続してください。",
+                  );
+                }
+              },
+              (e) => blockCloud(cloudError(e)),
+            );
+          } catch (e) {
+            if (cloud) {
+              blockCloud(cloudError(e));
+              return;
+            }
+            await logout().catch(() => {});
+            statusText(cloudError(e));
+            login.hidden = false;
+            ui("retryCloud").hidden = false;
+            ui("disconnectCloud").hidden = !auto;
+          }
+        }
+        login.onclick = () => open(null);
+        await auth.authStateReady();
+        if (auto && auth.currentUser) await open(auth.currentUser);
+        else {
+          statusText("接続先　" + cfg.projectId);
+          login.hidden = false;
+          ui("retryCloud").hidden = false;
+          ui("disconnectCloud").hidden = !auto;
+        }
+      } catch (e) {
+        blockCloud(cloudError(e));
+        ui("disconnectCloud").hidden = !auto;
+      }
+    }
+    function serializeCloud() {
+      const data = JSON.stringify(s);
+      if (new Blob([data]).size > 1000000) throw Error("size");
+      return data;
+    }
+    function decodeCloud(state) {
+      if (!Number.isSafeInteger(state.rev) || state.rev < 1) throw Error();
+      const value = JSON.parse(state.data);
+      if (
+        value !== null &&
+        (!Array.isArray(value.mail) ||
+          !Array.isArray(value.log) ||
+          !Number.isFinite(value.day) ||
+          !Number.isFinite(value.bal))
+      )
+        throw Error();
+      return value;
+    }
+    function queueCloud() {
+      if (pending || paused) return;
+      pending = true;
+      app.inert = true;
+      ui("syncButton").disabled = true;
+      ui("cloudPanel").hidden = true;
+      statusText("保存中… 閉じずにお待ちください");
+      queueMicrotask(async () => {
+        const { F, db, ref, rev } = cloud;
+        try {
+          const data = serializeCloud();
+          await F.runTransaction(db, async (tx) => {
+            const before = await tx.get(ref);
+            if (before.data()?.rev !== rev) throw Error("conflict");
+            tx.update(ref, {
+              rev: rev + 1,
+              data,
+              updated: F.serverTimestamp(),
+            });
+          });
+          cloud.rev = rev + 1;
+          // Replay any newer change skipped while committing.
+          const latest = await F.getDocFromServer(ref);
+          pending = false;
+          app.inert = false;
+          if (latest.data().rev > cloud.rev) {
+            s = decodeCloud(latest.data());
+            cloud.rev = latest.data().rev;
+            page = "home";
+            result = "";
+            advance(now());
+            render();
+          }
+          if (!pending) statusText("☁ 同期済み");
+        } catch (e) {
+          pending = false;
+          blockCloud(
+            e.message === "conflict"
+              ? "別の端末が先に保存しました。再読込で最新の状態に戻ります。"
+              : cloudError(e) + " 保存結果を再読込で確認してください。",
+          );
+        } finally {
+          ui("syncButton").disabled = pending;
+        }
+      });
+    }
+    window.addEventListener("beforeunload", (e) => {
+      if (pending) {
+        e.preventDefault();
+        e.returnValue = "";
+      }
+    });
+
     function save() {
+      if (cloud) return queueCloud();
       try {
         localStorage.setItem(key, JSON.stringify(s));
       } catch {
@@ -780,7 +1134,7 @@
       (s.notes ??= []).unshift({
         body,
         mood,
-        t: Date.now(),
+        t: now(),
         comment: draw("note" + mood, [moods[mood][2], ...extra[mood]], 2),
       });
       save();
@@ -803,7 +1157,7 @@
                   "</small></span></label>",
               )
               .join("") +
-            '</div><textarea name="body" required rows="3" placeholder="いまの気持ちは？"></textarea><small>このブラウザだけのメモ。担当者には届きません。</small><button class="primary">つぶやく</button></form>',
+            '</div><textarea name="body" required rows="3" placeholder="いまの気持ちは？"></textarea><small>同期中はクラウドにも保存。担当者には届きません。</small><button class="primary">つぶやく</button></form>',
         ) +
         (all ? s.notes || [] : (s.notes || []).slice(0, 1))
           .map(({ mood, body, t, comment }) =>
@@ -825,7 +1179,7 @@
     }
     function stampToday() {
       if (!s?.bal || document.hidden) return;
-      const d = D(Date.now());
+      const d = D(now());
       s.visits ??= [];
       if (!s.visits.includes(d)) {
         s.visits.push(d);
@@ -1085,7 +1439,7 @@
         follow: "その後",
       };
       const rows = s.mail
-        .filter((m) => m.eventKind && m.t <= Date.now())
+        .filter((m) => m.eventKind && m.t <= now())
         .sort((a, b) => b.t - a.t);
       return (
         home +
@@ -1129,7 +1483,7 @@
         )
       )
         return alert("登録済みの予定です");
-      p.created = Date.now();
+      p.created = now();
       if (Number.isInteger(index)) {
         p.notified = s.plans[index].notified;
         s.plans[index] = p;
@@ -1444,7 +1798,7 @@ ${[
     function start(e) {
       e.preventDefault();
       let f = Object.fromEntries(new FormData(e.target)),
-        t = Date.now();
+        t = now();
       if ((f.from || f.until) && (!f.from || !f.until || f.from > f.until))
         return alert("休暇の日付を確認してね");
       for (const id of ["lead", "deputy", "nickname"])
@@ -2161,7 +2515,7 @@ ${[
       );
     }
     function work() {
-      let t = Date.now();
+      let t = now();
       advance(t);
       if (
         !s.bal ||
@@ -2181,7 +2535,7 @@ ${[
       go("home");
     }
     function finish(ok) {
-      let t = Date.now();
+      let t = now();
       advance(t);
       if (s.job) settle(ok, t);
       save();
@@ -2271,7 +2625,7 @@ ${[
           : m.agent === "deputy" || (!m.agent && m.who.startsWith("管理課・"))
             ? "deputy"
             : "lead";
-      m.sent = Date.now();
+      m.sent = now();
       if (m.recall) {
         const line =
           m.reply === m.recall
@@ -2389,6 +2743,17 @@ ${[
     }
     const observer = new IntersectionObserver(
       (entries) => {
+        if (paused || (app.inert && !pending)) return;
+        if (pending) {
+          for (const e of entries)
+            if (e.isIntersecting && e.target.isConnected) {
+              observer.unobserve(e.target);
+              setTimeout(() => {
+                if (e.target.isConnected && !paused) observer.observe(e.target);
+              }, 350);
+            }
+          return;
+        }
         let dirty = false;
         for (let e of entries)
           if (
@@ -2398,7 +2763,7 @@ ${[
           ) {
             let m = s.mail[e.target.dataset.index];
             if (!m.read) {
-              m.read = Date.now();
+              m.read = now();
               dirty = true;
             }
           }
@@ -2456,19 +2821,30 @@ ${[
       let a = s.items[i];
       if (!a.lost && confirm("一度手放すと戻りません。返済に充てますか？")) {
         a.lost = true;
-        pay(a.n, "手放した品・" + a.x, Date.now());
+        pay(a.n, "手放した品・" + a.x, now());
         save();
         render();
       }
     }
     function reset() {
+      if (cloud) {
+        if (
+          confirm("クラウドの進行を全端末でリセットしますか？ 元に戻せません。")
+        ) {
+          s = null;
+          result = "";
+          save();
+          go("home");
+        }
+        return;
+      }
       if (confirm("試作版の進行をすべて消して最初から始めますか？")) {
         localStorage.removeItem(key);
         location.reload();
       }
     }
     function view() {
-      let t = Date.now();
+      let t = now();
       if (!s) return setup();
       if (!s.bal)
         return box("<h2>おめでとう</h2>") + btn("最初から", "reset()");
@@ -2558,7 +2934,7 @@ ${[
         btn(
           "☎ 不在着信 " +
             s.calls.reduce(
-              (a, [t, n]) => a + (t <= Date.now() && t > (s.seen || 0) ? n : 0),
+              (a, [t, n]) => a + (t <= now() && t > (s.seen || 0) ? n : 0),
               0,
             ),
           "go('mail')",
@@ -2580,7 +2956,7 @@ ${[
     function clock() {
       let el = document.querySelector("#timer");
       if (el && s.job) {
-        let n = Math.max(0, Math.ceil((s.job.t + hour - Date.now()) / 1000));
+        let n = Math.max(0, Math.ceil((s.job.t + hour - now()) / 1000));
         el.textContent = Math.floor(n / 60) + "分 " + (n % 60) + "秒";
       }
     }
@@ -2639,7 +3015,8 @@ ${[
       clock();
     }
     window.onstorage = (e) => {
-      if (e.key === key) location.reload();
+      if (!pending && (e.key === cloudKey || (!cloud && e.key === key)))
+        location.reload();
     };
     // 内閣府 https://www8.cao.go.jp/chosei/shukujitsu/syukujitsu.csv
     const holidays = [
@@ -2698,17 +3075,21 @@ ${[
       "2027-11-03",
       "2027-11-23",
     ];
-    advance(Date.now());
-    render();
-    let lastTick = Date.now();
+    if (cfg) prepareCloud(true);
+    else {
+      advance(now());
+      render();
+    }
+    let lastTick = now();
     document.addEventListener("visibilitychange", () => {
-      if (!document.hidden) {
+      if (!paused && !pending && !app.inert && !document.hidden) {
         stampToday();
         if (page === "mail") render();
       }
     });
     setInterval(() => {
-      let t = Date.now();
+      if (paused || pending || app.inert) return;
+      let t = now();
       if (
         (advance(t) &&
           !["diary", "settings", "items", "plans"].includes(page)) ||
