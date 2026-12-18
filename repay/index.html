@@ -164,6 +164,111 @@
       font-variant-numeric: tabular-nums;
       color: #c02b68;
     }
+
+    .pin {
+      border: 2px solid #b20e30;
+      background: #fff0f0;
+      color: #9a0827;
+      box-shadow: 0 3px #ac1230;
+      text-align: left;
+      font-size: 13px;
+    }
+    .thread {
+      height: calc(100dvh - 310px);
+      min-height: 240px;
+      overflow: auto;
+      padding: 10px 4px;
+      text-align: left;
+      overscroll-behavior: contain;
+    }
+    article {
+      width: 86%;
+      margin: 10px 0 18px;
+    }
+    .bubble,
+    .miss {
+      background: white;
+      border-radius: 4px 17px 17px;
+      padding: 11px 14px;
+      overflow-wrap: anywhere;
+      box-shadow: 0 2px 5px #8a394218;
+    }
+    article button {
+      font-size: 13px;
+      padding: 6px;
+    }
+    .mine {
+      margin-left: auto;
+      text-align: right;
+    }
+    .mine .bubble {
+      background: #ffd4e6;
+      border-radius: 17px 4px 17px 17px;
+      display: inline-block;
+    }
+    .mine small {
+      display: block;
+    }
+    .miss {
+      color: #b12040;
+      margin: 8px 0;
+      border-left: 4px solid #db375b;
+      width: 88%;
+      font-size: 14px;
+    }
+    .writing {
+      height: 32px;
+      text-align: left;
+      color: #853448;
+      font-size: 13px;
+    }
+    @media (prefers-reduced-motion: no-preference) {
+      .writing span {
+        animation: pulse 0.85s infinite alternate;
+      }
+      @keyframes pulse {
+        to {
+          opacity: 0.2;
+        }
+      }
+    }
+    .book {
+      padding: 15px 10px;
+      font-variant-numeric: tabular-nums;
+    }
+    table {
+      border-collapse: collapse;
+      width: 100%;
+      margin-top: 18px;
+      font-size: clamp(11px, 3.3vw, 14px);
+      text-align: right;
+    }
+    td,
+    th {
+      padding: 9px 3px;
+      border-bottom: 1px solid #eed9dc;
+    }
+    th {
+      background: #774459;
+      color: white;
+    }
+    td:first-child,
+    th:first-child {
+      text-align: left;
+    }
+    td:first-child {
+      font-size: 12px;
+      max-width: 120px;
+    }
+    tr:nth-child(even) {
+      background: #fff6f8;
+    }
+    .minus {
+      color: #087764;
+    }
+    .plus {
+      color: #b62b50;
+    }
   </style>
   <main>
     <header>りぺい♡<small>✦　体験版　✦</small></header>
@@ -278,7 +383,14 @@
       Object.assign(s, f);
       if (fresh) {
         interest(t);
-        msg("担当は私だ。今日の分、いくらか確認したか？", t);
+        msg(
+          "担当は私だ。今日の分、いくらか確認したか？",
+          t,
+          true,
+          sender(),
+          true,
+          0,
+        );
       }
       save();
       go("home");
@@ -293,23 +405,50 @@
       s.used = [];
       log("利息 ＋" + yen(s.goal), t);
     }
-    function msg(x, t, ask = true) {
+    function sender() {
+      return s.team === "組織" ? pick(["管理課・東", "回収課・西"]) : "担当者";
+    }
+    function msg(
+      x,
+      t,
+      ask = true,
+      who = sender(),
+      pin = !ask,
+      delay = 1200 + rand(4500),
+    ) {
+      const due = t + delay;
       s.mail.unshift({
         x,
-        t,
+        t: due,
         ask,
-        who: s.team === "組織" ? pick(["管理課・東", "回収課・西"]) : "担当者",
+        who,
+        pin,
+        typing: due - Math.min(delay, 1800 + rand(2200)),
       });
     }
-    function burst(t, x) {
-      msg(x, t);
-      msg("おい。返事は？", t, false);
-      s.calls.unshift([t, 4 + rand(12)]);
+    function burst(t, x, quota = false) {
+      const who = sender(),
+        stop = quota ? (D(t) + 1) * day - 9 * hour : Infinity;
+      msg(x, t, true, who, true, 2200);
+      s.mail[0].quota = quota;
+      let a = t + 3000;
+      for (let i = 0, count = 4 + rand(12); i < count; i++) {
+        a += 2000 + rand(5000);
+        if (a >= stop) break;
+        s.calls.unshift([a, 1, who, quota]);
+        if (i === 1 && a + 3000 < stop) {
+          msg("おい。返事は？", a, false, who, false, 3000);
+          s.mail[0].quota = quota;
+        }
+      }
     }
     function pay(n, x, t) {
       n = Math.min(n, s.bal);
       s.bal -= n;
       s.left = Math.max(0, s.left - n);
+      if (!s.left)
+        s.calls = s.calls.filter(([a, , , quota]) => !quota || a <= t);
+      if (!s.left) s.mail = s.mail.filter((m) => !m.quota || m.t <= t);
       log(x + " −" + yen(n), t);
     }
     function fine(t) {
@@ -396,7 +535,7 @@
         else if (at === late) {
           s.late = s.day;
           if (s.left)
-            burst(at, "あと30分だ。まだ" + yen(s.left) + "足りないぞ。");
+            burst(at, "あと30分だ。まだ" + yen(s.left) + "足りないぞ。", true);
         } else {
           if (at >= t - day * 3)
             msg(
@@ -502,14 +641,166 @@
       let m = s.mail[i];
       if (m.reply) return;
       m.reply = ["確認しました", "もう少し待ってください", "すみません"][n];
+      m.sent = Date.now();
+      m.seenAt = m.sent + 1500 + rand(5000);
       msg(
         ["なら行動で示せ。", "待つとは言ってないぞ。", "謝罪より結果だ。"][n],
-        Date.now(),
+        m.seenAt + 1500 + rand(5000),
         false,
+        m.who,
+        false,
+        3000 + rand(3500),
       );
       save();
       render();
+      bottom();
     }
+    function bottom() {
+      let el = document.querySelector(".thread");
+      if (el) el.scrollTop = el.scrollHeight;
+    }
+    const time = (t) => date(t).slice(5, 19).replace("T", " ");
+    function thread(t) {
+      if (s.mail.length && !s.mail.some((m) => m.pin))
+        s.mail[s.mail.length - 1].pin = true;
+      let events = [],
+        pin,
+        typing;
+      s.mail.forEach((m, i) => {
+        if (m.t > t) {
+          if (m.typing <= t) typing = m;
+          return;
+        }
+        if (m.pin && (!pin || pin.t < m.t)) pin = m;
+        let choices =
+          m.ask && !m.reply
+            ? ["確認しました", "もう少し待ってください", "すみません"]
+                .map((x, n) => btn(x, "reply(" + i + "," + n + ")"))
+                .join("")
+            : "";
+        events.push([
+          m.t,
+          '<article id="mail' +
+            i +
+            '" data-index="' +
+            i +
+            '"><small>' +
+            esc(m.who) +
+            " ・ " +
+            time(m.t) +
+            '</small><div class="bubble">' +
+            esc(m.x) +
+            "</div>" +
+            choices +
+            "</article>",
+        ]);
+        if (m.reply)
+          events.push([
+            m.sent || m.t,
+            '<article class="mine"><div class="bubble">' +
+              esc(m.reply) +
+              "</div><small>" +
+              (m.seenAt > t ? "送信済み" : "既読") +
+              "　" +
+              (m.sent ? time(m.sent) : "") +
+              "</small></article>",
+          ]);
+      });
+      for (let [a, n, who] of s.calls)
+        if (a <= t)
+          for (let k = 0; k < n; k++)
+            events.push([
+              a,
+              '<div class="miss">☎　不在着信 ・ ' +
+                esc(who || "担当者") +
+                "<br><small>" +
+                time(a) +
+                "</small></div>",
+            ]);
+      if (s.calls.some(([a]) => a <= t && a > (s.seen || 0))) {
+        s.seen = t;
+        save();
+      }
+      return (
+        home +
+        (pin
+          ? btn(
+              "⚑ " + esc(pin.who) + " がピン留め　｜　重要<br>" + esc(pin.x),
+              "jump(" + s.mail.indexOf(pin) + ")",
+              "pin",
+            )
+          : "") +
+        '<div class="thread">' +
+        events
+          .sort((a, b) => a[0] - b[0])
+          .map((e) => e[1])
+          .join("") +
+        '</div><div class="writing" role="status">' +
+        (typing ? esc(typing.who) + " が入力中 <span>● ● ●</span>" : "") +
+        "</div>"
+      );
+    }
+    function jump(i) {
+      document.querySelector("#mail" + i)?.scrollIntoView({ block: "center" });
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        let dirty = false;
+        for (let e of entries)
+          if (
+            e.isIntersecting &&
+            e.target.isConnected &&
+            document.visibilityState === "visible"
+          ) {
+            let m = s.mail[e.target.dataset.index];
+            if (!m.read) {
+              m.read = Date.now();
+              dirty = true;
+            }
+          }
+        if (dirty) save();
+      },
+      { threshold: 0.25 },
+    );
+    function book() {
+      let paid = 0,
+        added = 0;
+      let rows = s.log
+        .map(([t, x, n], i) => {
+          let diff = n - (s.log[i + 1]?.[2] ?? +s.debt);
+          if (diff < 0) paid -= diff;
+          else added += diff;
+          return (
+            "<tr><td><small>" +
+            stamp(t) +
+            "</small><br>" +
+            esc(x.replace(/ [＋−]¥[0-9,]+$/, "")) +
+            '</td><td class="' +
+            (diff > 0 ? "plus" : "minus") +
+            '">' +
+            (diff ? (diff > 0 ? "＋" : "−") + yen(Math.abs(diff)) : "—") +
+            "</td><td>" +
+            yen(n) +
+            "</td></tr>"
+          );
+        })
+        .join("");
+      return (
+        home +
+        '<section class="book"><h2>返済通帳</h2><small>借入額　' +
+        yen(+s.debt) +
+        "</small><h1>" +
+        yen(s.bal) +
+        '</h1><div class="row"><div class="minus">返済累計<br>' +
+        yen(paid) +
+        '</div><div class="plus">利息・罰金累計<br>' +
+        yen(added) +
+        "</div></div><table><thead><tr><th>日時・摘要</th><th>増減</th><th>残高</th></tr></thead><tbody>" +
+        rows +
+        "</tbody></table></section>"
+      );
+    }
+
     function add(e) {
       e.preventDefault();
       let f = new FormData(e.target);
@@ -573,58 +864,8 @@
                 .join(""),
           )
         );
-      if (page === "mail") {
-        let html = s.mail
-          .map((m, i) => {
-            if (!m.read) m.read = t;
-            return box(
-              "<small>" +
-                m.who +
-                " ・ " +
-                stamp(m.t) +
-                "</small><h2>" +
-                esc(m.x) +
-                "</h2>" +
-                (m.reply
-                  ? "あなた　" + m.reply
-                  : m.ask
-                    ? ["確認しました", "もう少し待ってください", "すみません"]
-                        .map((x, n) => btn(x, "reply(" + i + "," + n + ")"))
-                        .join("")
-                    : ""),
-            );
-          })
-          .join("");
-        save();
-        return home + html;
-      }
-      if (page === "log" || page === "calls") {
-        let calls = page === "calls";
-        if (calls) {
-          s.seen = t;
-          save();
-        }
-        return (
-          home +
-          box(
-            "<h2>" +
-              (calls ? "不在着信" : "返済のきろく") +
-              "</h2>" +
-              (calls ? s.calls : s.log)
-                .map(
-                  ([a, x, n]) =>
-                    "<hr><small>" +
-                    stamp(a) +
-                    "</small><br>" +
-                    (calls
-                      ? "担当者 ・ " + x + "件"
-                      : esc(x) + "<br>残り " + yen(n)),
-                )
-                .join("") +
-              (calls && !s.calls.length ? "着信はありません" : ""),
-          )
-        );
-      }
+      if (page === "mail") return thread(t);
+      if (page === "log") return book();
       if (page === "check")
         return box(
           "<b>" +
@@ -669,16 +910,19 @@
         ) +
         '<div class="grid">' +
         btn(
-          "💌 おてがみ " + s.mail.filter((m) => !m.read).length,
+          "💌 おてがみ " + s.mail.filter((m) => m.t <= t && !m.read).length,
           "go('mail')",
         ) +
         btn(
           "☎ 不在着信 " +
-            s.calls.reduce((a, [t, n]) => a + (t > (s.seen || 0) ? n : 0), 0),
-          "go('calls')",
+            s.calls.reduce(
+              (a, [t, n]) => a + (t <= Date.now() && t > (s.seen || 0) ? n : 0),
+              0,
+            ),
+          "go('mail')",
         ) +
         btn("🎀 大切なもの", "go('items')") +
-        btn("📖 返済のきろく", "go('log')") +
+        btn("📖 返済通帳", "go('log')") +
         "</div>" +
         btn("⚙ せってい", "go('settings')") +
         "<p></p>"
@@ -692,7 +936,18 @@
       }
     }
     function render() {
+      const old = document.querySelector(".thread");
+      const top = old?.scrollTop,
+        follow = !old || old.scrollHeight - old.clientHeight - top < 40;
+      observer.disconnect();
       app.innerHTML = view();
+      const list = document.querySelector(".thread");
+      if (list) {
+        list.scrollTop = follow ? list.scrollHeight : top;
+        list
+          .querySelectorAll("[data-index]")
+          .forEach((el) => observer.observe(el));
+      }
       clock();
     }
     window.onstorage = (e) => {
@@ -757,14 +1012,26 @@
     ];
     advance(Date.now());
     render();
+    let lastTick = Date.now();
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden && page === "mail") render();
+    });
     setInterval(() => {
       let t = Date.now();
       if (
         advance(t) ||
+        (s?.bal &&
+          !s.job &&
+          ["mail", "home"].includes(page) &&
+          (s.mail.some((m) =>
+            [m.t, m.typing, m.seenAt].some((a) => a > lastTick && a <= t),
+          ) ||
+            s.calls.some(([a]) => a > lastTick && a <= t))) ||
         (s?.bal && !s.job && page === "home" && preview.id !== slot(t).id)
       )
         render();
       clock();
-    }, 1000);
+      lastTick = t;
+    }, 500);
   </script>
 </html>
