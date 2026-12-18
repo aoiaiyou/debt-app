@@ -467,6 +467,13 @@
     .writing {
       overflow-wrap: anywhere;
     }
+    .sample {
+      background: #fff0f5;
+      color: #963759;
+      border-radius: 12px;
+      padding: 10px;
+      font-size: 13px;
+    }
   </style>
   <main>
     <header>りぺい♡<small>✦　体験版　✦</small></header>
@@ -561,6 +568,94 @@
     function staffName(id) {
       return s?.[id] || staff[id].name;
     }
+    function student(p = {}) {
+      const school = p.school || "大学",
+        voc = school === "専門学校";
+      const term = (key, defaultText) =>
+        p[key] && p[key] !== "自動" ? p[key] : defaultText;
+      const lesson = term("lesson", voc ? "授業" : "講義"),
+        unit = term("unit", voc ? "時間目" : "限");
+      return {
+        title: school + (p.grade || "1年生"),
+        lesson,
+        period: (n) => n + unit + "の" + lesson,
+      };
+    }
+    function studentForm() {
+      const field = (key, label, options) =>
+        "<label>" +
+        label +
+        '<select name="' +
+        key +
+        '">' +
+        options
+          .map(
+            (x) =>
+              "<option" +
+              (s?.[key] === x ? " selected" : "") +
+              ">" +
+              x +
+              "</option>",
+          )
+          .join("") +
+        "</select></label>";
+      return (
+        '<hr><h2>わたしの学生プロフィール</h2><small>物語の中の設定だよ。学校名は不要です。</small><div class="row">' +
+        field("school", "学校", ["大学", "短大", "専門学校"]) +
+        '<label>年齢（18歳以上）<input type="number" required name="age" min="18" max="120" value="' +
+        esc(s?.age || 20) +
+        '"></label></div><div class="row">' +
+        field(
+          "grade",
+          "学年",
+          Array.from({ length: 6 }, (_, i) => i + 1 + "年生"),
+        ) +
+        '<label>専攻（任意）<input name="major" maxlength="24" placeholder="例：デザイン" value="' +
+        esc(s?.major || "") +
+        '"></label></div><div class="row">' +
+        field("lesson", "授業の呼び方", [
+          "自動",
+          "講義",
+          "授業",
+          "実習",
+          "演習",
+        ]) +
+        field("unit", "時限の呼び方", [
+          "自動",
+          "限",
+          "時限",
+          "時間目",
+          "コマ目",
+        ]) +
+        '</div><div class="sample" aria-live="polite"></div><div class="row">' +
+        field("living", "暮らし", [
+          "未設定",
+          "一人暮らし",
+          "実家暮らし",
+          "寮生活",
+        ]) +
+        field("parttime", "アルバイト", ["未設定", "あり", "なし"]) +
+        "</div>"
+      );
+    }
+    function schoolLine(t) {
+      const current = slot(t),
+        h = +date(t).slice(11, 13);
+      if (current.label.startsWith("長期休暇"))
+        return "長期休暇中の予定はどうなってる？";
+      if (current.label.startsWith("休日")) return "今日は休みだな。予定は？";
+      if ([4, 5, 7].includes(Math.floor(h / 2)))
+        return current.loss + "の後はどうする？";
+      if (h < 12) return "今日の" + student(s).lesson + "は何時までだ？";
+      if (s.parttime === "あり" && h >= 16)
+        return "今日のバイトは入ってるのか？";
+      if (s.living === "寮生活") return "寮にはもう戻ったのか？";
+      if (s.living === "一人暮らし") return "今月の家賃は計算に入れたか？";
+      if (s.living === "実家暮らし") return "実家にはもう帰ったのか？";
+      return s.major
+        ? s.major + "の課題は終わったのか？"
+        : "次の報告はいつだ？";
+    }
     function staffForm() {
       function field(id, label, value) {
         return (
@@ -596,7 +691,18 @@
     }
     function profile() {
       return (
-        '<details class="profile"><summary>担当者プロフィール</summary><p>反社会的勢力が運営する闇金の回収担当。あなたの登録区分は「学生」。</p>' +
+        '<details class="profile"><summary>担当者プロフィール</summary><p>反社会的勢力が運営する闇金の回収担当。借主は学生。</p><p>' +
+        esc(
+          [
+            student(s).title,
+            (s.age || 20) + "歳",
+            s.major,
+            s.living === "未設定" ? "" : s.living,
+          ]
+            .filter(Boolean)
+            .join(" ・ "),
+        ) +
+        "</p>" +
         (s.team === "組織" ? ["lead", "deputy"] : ["lead"])
           .map(
             (id) =>
@@ -904,6 +1010,7 @@ ${[
                 (s.until || "") +
                 '"></label>'
               : "<small>初日分の利息は開始時に加算。実際のお金は使いません。</small>") +
+            studentForm() +
             staffForm() +
             partyForm() +
             '<button class="primary">' +
@@ -937,7 +1044,11 @@ ${[
       if (fresh) {
         interest(t);
         msg(
-          "担当の" + staffName("lead") + "だ。学生だってのは聞いてる。今日の分、いくらか確認したか？",
+          "担当の" +
+            staffName("lead") +
+            "だ。" +
+            student(s).title +
+            "だってのは聞いてる。今日の分、いくらか確認したか？",
           t,
           true,
           senderFor("lead"),
@@ -1104,7 +1215,7 @@ ${[
                 +date(at).slice(11, 13) < 12
                   ? "今日の予定を出せ。"
                   : "進み具合を報告しろ。",
-                "学生でも締めは同じだ。次の報告はいつだ？",
+                schoolLine(at),
                 s.left
                   ? "まだ" + yen(s.left) + "残ってるぞ。"
                   : "今日の分は確認した。",
@@ -1133,7 +1244,7 @@ ${[
         vac =
           s.from && str.slice(0, 10) >= s.from && str.slice(0, 10) <= s.until;
       let off =
-        [0, 6].includes(new Date(t + 9 * hour).getUTCDay) ||
+        [0, 6].includes(new Date(t + 9 * hour).getUTCDay()) ||
         holidays.includes(str.slice(0, 10));
       return {
         id: D(t) + "/" + k,
@@ -1149,10 +1260,10 @@ ${[
           "夢の時間",
           "二度寝",
           "朝ごはん",
-          vac ? "旅行の準備" : off ? "朝寝坊" : "1時間目の授業",
-          vac || off ? "お買い物" : "午前の授業",
+          vac ? "旅行の準備" : off ? "朝寝坊" : student(s).period(1),
+          vac || off ? "お買い物" : student(s).period(2),
           "お昼休み",
-          vac || off ? "友達との約束" : "午後の授業",
+          vac || off ? "友達との約束" : student(s).period(3),
           "おやつ",
           "趣味の時間",
           "映画鑑賞",
@@ -1523,6 +1634,13 @@ ${[
       app.innerHTML = view();
       const team = app.querySelector("[name=team]");
       if (team) {
+        const example = () => {
+          let p = student(Object.fromEntries(new FormData(team.form)));
+          app.querySelector(".sample").textContent =
+            "表示例　" + p.period(1) + " ／ " + p.period(2);
+        };
+        team.form.addEventListener("change", example);
+        example();
         const toggle = () => {
           const el = app.querySelector(".deputy");
           el.hidden = team.value !== "組織";
