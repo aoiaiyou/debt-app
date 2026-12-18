@@ -486,6 +486,45 @@
     #syncState {
       overflow-wrap: anywhere;
     }
+    #phone {
+      margin: 0;
+      border: none;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      max-width: none;
+      max-height: none;
+      background: radial-gradient(ellipse at top, #553041, #130f1c);
+      color: white;
+      text-align: center;
+    }
+    #phone section {
+      padding: 19vh 10px 0;
+    }
+    #phone h2 {
+      color: white;
+      font-size: 1.75rem;
+    }
+    #phone div {
+      font-size: 4rem;
+      margin: 12vh auto;
+    }
+    #phone button {
+      width: 36%;
+      margin: 4%;
+      background: #be324e;
+      color: white;
+    }
+    #phone button:last-child {
+      background: #17795e;
+    }
+    .thread input {
+      width: 100%;
+      box-sizing: border-box;
+    }
+    .bubble {
+      overflow-wrap: anywhere;
+    }
   </style>
   <main>
     <header>りぺい♡<small>✦　体験版　✦</small></header>
@@ -1522,9 +1561,12 @@
         owner = () => senderFor(activeStaff());
       const tell = (x) => msg(x, t, false, owner(), false);
       if (type === "switch") {
+        if (s.returnDay) return false;
+        const reason = pick(["休暇", "異動", "昇進", ""]);
+        if (reason === "休暇") s.returnDay = d + 3;
         s.primary = otherStaff();
         msg(
-          "担当変更通知　本日から" +
+          (reason ? reason + "に伴う担当変更　本日から" : "本日から") +
             staffName(activeStaff()) +
             "が受け持つ。これまでの記録は引き継いだ。",
           t,
@@ -1576,9 +1618,9 @@
         if (!prior) return false;
         prior.recalled = true;
         const ending =
-          prior.reply === "もう少し待ってください"
+          prior.choice === "wait"
             ? "あれから時計が何周したか、覚えてるか？"
-            : prior.reply === "確認しました"
+            : prior.choice === "ok"
               ? "何を確認したか、今も言えるか？"
               : "その一言も記録に残してある。";
         msg(
@@ -1775,7 +1817,27 @@ ${[
             esc(s?.why ?? "知人の借金を肩代わり") +
             '"></label><label>管理体制（個人は担当1人、組織は複数人）<select name="team"><option>個人</option><option ' +
             (s?.team === "組織" ? "selected" : "") +
-            '>組織</option></select></label><label>お仕事の基本報酬（円）<input name="base" required type="number" min="100" max="9999999" value="' +
+            ">組織</option></select></label>" +
+            (!s
+              ? '<label>最初の担当者の性格<select name="personality"><option>完全ランダム</option>' +
+                Object.keys(voices)
+                  .map((x) => "<option>" + x + "</option>")
+                  .join("") +
+                "</select></label><small>同じ性格でも、接し方には個人差があります。</small>"
+              : "") +
+            ["tone", "buzz"]
+              .map(
+                (k, i) =>
+                  "<label>着信" +
+                  (i ? "の振動" : "音") +
+                  '<select name="' +
+                  k +
+                  '"><option value="off">オフ</option><option value="on" ' +
+                  (s?.[k] === "on" ? "selected" : "") +
+                  ">オン</option></select></label>",
+              )
+              .join("") +
+            '<label>お仕事の基本報酬（円）<input name="base" required type="number" min="100" max="9999999" value="' +
             (s?.base ?? 10000) +
             '"></label>' +
             (s
@@ -1816,14 +1878,17 @@ ${[
           next: t + hour,
         };
       Object.assign(s, f);
+      ensurePeople();
       if (fresh) {
         interest(t);
         msg(
-          "担当の" +
+          "担当・" +
             staffName("lead") +
-            "だ。" +
-            student(s).title +
-            "だってのは聞いてる。今日の分、いくらか確認したか？",
+            "。" +
+            voices[s.people.lead.kind][0] +
+            (s.people.lead.kind === "事務的"
+              ? "本日の金額は確認済みですか？"
+              : "今日の分、いくらか確認したか？"),
           t,
           true,
           senderFor("lead"),
@@ -1846,7 +1911,9 @@ ${[
     }
     function sender() {
       return senderFor(
-        s.team === "組織" && rand(3) === 0 ? otherStaff() : activeStaff(),
+        s.team === "組織" && !s.returnDay && rand(3) === 0
+          ? otherStaff()
+          : activeStaff(),
       );
     }
     function senderFor(id) {
@@ -1862,9 +1929,26 @@ ${[
     ) {
       const due = t + delay;
       const agent = who === senderFor("deputy") ? "deputy" : "lead";
-      if (agent === "deputy" && ask) x = "記録を確認した。" + x;
+      ensurePeople();
+      if (ask && delay && !x.startsWith(voices[s.people[agent].kind][4])) {
+        const p = s.people[agent];
+        if (p.privateDay !== D(t) && mood(p, t) >= 5 && !rand(6)) {
+          p.privateDay = D(t);
+          shiftMood(p, 1);
+          x =
+            (p.kind === "事務的"
+              ? "本日は外出のため簡潔にお願いします。"
+              : draw("private", [
+                  "電車が止まってる。",
+                  "朝から予定が全部ずれた。",
+                  "こっちも今、電話で起こされた。",
+                ])) + x;
+        } else if (rand(3) === 0) x = voices[p.kind][0] + x;
+      }
       if (ask || x.startsWith("読んだ")) x = alias() + "、" + x;
       s.mail.unshift({
+        uid: crypto.randomUUID?.() ?? due + "-" + s.mail.length,
+        topic: ask && /予定|進み具合/.test(x) ? "plan" : "",
         x,
         agent,
         t: due,
@@ -1879,6 +1963,11 @@ ${[
         stop = quota ? (D(t) + 1) * day - 9 * hour : Infinity;
       msg(x, t, true, who, true, 2200);
       s.mail[0].quota = quota;
+      s.mail[0].failure = !quota;
+      if (!quota && !rand(4)) {
+        s.mail[0].ask = false;
+        s.mail[0].x = "報酬ゼロ。明細に記録した。";
+      }
       let a = t + 3000;
       const followIndex = rand(4);
       for (
@@ -1893,7 +1982,14 @@ ${[
       ) {
         a += 2000 + rand(5000);
         if (a >= stop) break;
-        s.calls.unshift([a, 1, who, quota]);
+        s.calls.unshift([
+          a,
+          1,
+          who,
+          quota,
+          "",
+          who === senderFor("deputy") ? "deputy" : "lead",
+        ]);
         if (i === followIndex && a + 3000 < stop) {
           msg(
             draw("follow", [
@@ -1935,6 +2031,7 @@ ${[
       const rules = {
         failure: ["失敗", s.base, [5, 10, 15, 20, 25]],
         timeout: ["時間切れ", s.base, [20, 25, 30, 35, 40]],
+        answer: ["返信内容", s.base, [3, 5, 7, 9, 11]],
         noReply: ["既読後の未返信", s.base, [3, 5, 7, 9, 11]],
       };
       const [label, base, rates] = rules[reason];
@@ -1948,6 +2045,7 @@ ${[
     }
     function settle(ok, t, auto = false) {
       let j = s.job;
+      shiftMood(s.people[activeStaff()], ok ? -1 : auto ? 2 : 1);
       s.job = null;
       s.mail.forEach((m) => {
         if (m.read && !m.reply) m.read += t - j.t;
@@ -2022,7 +2120,7 @@ ${[
     }
     function advance(t) {
       if (!s?.bal) return;
-      let changed = false;
+      let changed = ensurePeople();
       while (true) {
         let midnight = (s.day + 1) * day - 9 * hour,
           limit = s.job ? s.job.t + hour : Infinity,
@@ -2032,11 +2130,15 @@ ${[
           limit,
           s.next,
           s.followUp?.at ?? Infinity,
+          s.reviews?.[0] ?? Infinity,
           s.late === s.day ? Infinity : late,
         );
         if (at > t) break;
         changed = true;
-        if (at === s.followUp?.at) {
+        if (at === s.reviews?.[0]) {
+          s.reviews.shift();
+          fine(at, "answer");
+        } else if (at === s.followUp?.at) {
           msg(s.followUp.line, at, false, senderFor(activeStaff()), false);
           s.mail[0].eventKind = "follow";
           delete s.followUp;
@@ -2054,6 +2156,18 @@ ${[
             }
           }
           s.day++;
+          for (const p of Object.values(s.people))
+            p.pressure = Math.trunc(p.pressure / 2);
+          if (s.returnDay <= s.day) {
+            s.primary = otherStaff();
+            delete s.returnDay;
+            msg(
+              "休暇を終えた。記録の続きを確認する。",
+              at,
+              false,
+              senderFor(activeStaff()),
+            );
+          }
           interest(at);
           schoolEvents(at);
         } else if (at === limit) settle(false, at, true);
@@ -2107,6 +2221,7 @@ ${[
           if (m.ask && m.read && !m.reply && !m.warn && t - m.read >= hour) {
             m.warn = true;
             msg("読んだよな。無視するな！", t, false);
+            shiftMood(s.people[m.agent || activeStaff()], 1);
             if (!rand(5)) fine(t, "noReply");
             changed = true;
           }
@@ -2555,116 +2670,281 @@ ${[
       save();
       go("home");
     }
-    function responseLine(agent, n, current) {
-      const moods = (s.dailyTone ??= {});
-      const today = D(current.sent);
-      if (moods[agent]?.day !== today)
-        moods[agent] = { day: today, short: rand(2) === 0 };
-      const past = s.mail.filter(
-        (m) =>
-          m !== current && m.agent === agent && m.ask && (m.sent || m.warn),
+    // Each row keeps the same voice across reminders, decisions and follow-ups.
+    const voices = {
+      高圧的: [
+        "返事は一度で済ませろ。",
+        "なら今すぐ動け。",
+        "待てとは何様だ。",
+        "言い訳はそこまでだ。",
+        "もう一度聞くぞ。次はどうする？",
+      ],
+      冷酷: [
+        "用件だけ聞く。",
+        "確認した。以上だ。",
+        "期限は変わらない。",
+        "事情は考慮しない。",
+        "次の報告を。結果だけでいい。",
+      ],
+      嫌味: [
+        "ずいぶん余裕があるね。",
+        "返事だけは立派だね。",
+        "時計も待ってくれると思った？",
+        "ずいぶん都合のいい話だ。",
+        "で、次も同じ説明を聞かせる気？",
+      ],
+      気分屋: [
+        "今なら聞く。",
+        "……もういい。",
+        "ああ、やっぱり待てないな。",
+        "今それを聞く気分じゃない。",
+        "いや、やっぱり気になる。次は？",
+      ],
+      事務的: [
+        "記録の照合です。",
+        "確認済みとして処理します。",
+        "延期の申請は却下します。",
+        "回答を記録しました。条件の変更はありません。",
+        "今後の対応を報告してください。",
+      ],
+      偽善的: [
+        "あなたのために確認してるんだよ。",
+        "そう、その調子で結果も出そうね。",
+        "待ってあげたら癖になるよね？",
+        "自分で責任を取る練習だよ。",
+        "次はどうするのかな？ 自分で言ってみようね☺",
+      ],
+      執念深い: [
+        "前の分も全部見てる。",
+        "その返事、日時と一緒に残した。",
+        "いつまで待たせる気だ。履歴を見ろ。",
+        "今の一言も控えた。",
+        "次の予定もここに残せ。後で照らし合わせる。",
+      ],
+      無関心: ["手短に。", "了解。", "無理。", "それで？", "次は。"],
+    };
+    function newPerson(base) {
+      return {
+        kind: Object.hasOwn(voices, base) ? base : pick(Object.keys(voices)),
+        seed: rand(100000),
+        temper: rand(3),
+        pressure: 0,
+        strikes: 0,
+      };
+    }
+    function ensurePeople() {
+      if (s.people) return false;
+      s.people = { lead: newPerson(s.personality), deputy: newPerson() };
+      for (const m of s.mail)
+        if (m.reply && !m.choice)
+          m.choice =
+            m.reply === "確認しました"
+              ? "ok"
+              : m.reply === "もう少し待ってください"
+                ? "wait"
+                : "sorry";
+      return true;
+    }
+    function mood(p, t) {
+      const morning = Math.floor(Math.abs(Math.sin(p.seed + D(t)) * 10000)) % 5;
+      return Math.max(
+        0,
+        Math.min(
+          9,
+          p.temper +
+            p.pressure +
+            morning +
+            (+date(t).slice(11, 13) >= 21 && s.left ? 1 : 0) +
+            Math.min(2, s.fail || 0),
+        ),
       );
-      const prior = past
-        .filter((m) => m.sent)
-        .sort((a, b) => b.sent - a.sent)[0];
-      const trust = past.slice(0, 6).reduce((a, m) => a + (m.warn ? -2 : 1), 0);
-      const variants =
-        agent === "lead"
-          ? [
-              [
-                "確認だけで終わるなよ。",
-                "次は結果を聞く。",
-                "よし。時刻は書いておく。",
-              ],
-              [
-                "何分だ。曖昧な返事は要らん。",
-                "時計を見てから言え。",
-                "時間の話なら数字で言え。",
-              ],
-              [
-                "謝る前に明細を見ろ。",
-                "それで、次は？",
-                "聞きたいのは経緯だ。",
-              ],
-            ]
-          : [
-              [
-                "確認済み、と記入した。",
-                "記録と相違ないんだな。",
-                "確認した時刻を控えておく。",
-              ],
-              [
-                "具体的な時刻は？",
-                "保留として処理する。",
-                "期限変更の記録はない。",
-              ],
-              [
-                "謝罪と報告は別だ。",
-                "原因の欄が空いてるぞ。",
-                "記録には結果だけ残す。",
-              ],
-            ];
-      const lines = [
-        draw("reply" + agent + n, [staff[agent].lines[n], ...variants[n]], 2),
-      ];
-      if (prior?.reply === current.reply)
-        lines.push(
-          agent === "lead"
-            ? "前と同じ返事だな。"
-            : "前回も「" + prior.reply + "」だったな。",
-        );
-      else if (trust < 0)
-        lines.push(
-          agent === "lead"
-            ? "前に返事を催促したのは覚えてるぞ。"
-            : "前回までの催促も記録に残ってる。",
-        );
-      else if (trust >= 3)
-        lines.push(
-          agent === "lead"
-            ? "これまでの返事は見てる。"
-            : "今までの返信も確認済みだ。",
-        );
-      if (moods[agent].short)
-        lines.push(agent === "lead" ? "話は以上だ。" : "記録はここまでだ。");
-      return lines.join("");
+    }
+    function shiftMood(p, n) {
+      p.pressure = Math.min(4, Math.max(-2, p.pressure + n));
+    }
+    function optionsFor(m) {
+      const choices = {
+        ok: "確認しました",
+        wait: "もう少し待ってください",
+        sorry: "すみません",
+        report: "次の予定を報告します",
+        excuse: "事情がありました",
+        protest: "納得できません",
+        no: "お断りします",
+      };
+      const keys = m.failure
+        ? ["sorry", "excuse", "report", "protest"]
+        : m.depth
+          ? ["report", "sorry", "no"]
+          : m.quota
+            ? ["ok", "wait", "protest"]
+            : ["ok", "wait", "sorry", "no"];
+      if (!m.depth && !m.failure && m.topic === "plan") keys.unshift("report");
+      return keys.map((k) => [k, choices[k]]);
     }
     function reply(i, n) {
-      let m = s.mail[i];
-      if (m.reply) return;
-      m.reply = ["確認しました", "もう少し待ってください", "すみません"][n];
-      const agent =
-        s.team !== "組織"
-          ? activeStaff()
-          : m.agent === "deputy" || (!m.agent && m.who.startsWith("管理課・"))
-            ? "deputy"
-            : "lead";
-      m.sent = now();
-      if (m.recall) {
-        const line =
-          m.reply === m.recall
-            ? "また同じ答えか。二つ並べて記録しておく。"
-            : m.reply === "もう少し待ってください"
-              ? "保留の印をつけた。前の返事も消えないぞ。"
-              : "前は「" +
-                m.recall +
-                "」、今度は「" +
-                m.reply +
-                "」。両方残しておく。";
-        s.followUp = { at: m.sent + hour * (2 + rand(5)), line };
+      const m = s.mail[i],
+        t = now();
+      if (!m?.ask || m.reply || m.t > t || pending || paused) return;
+      const [key, label] = optionsFor(m)[n];
+      m.choice = key;
+      m.reply = document.getElementById("custom" + i)?.value.trim() || label;
+      m.sent = t;
+      const id =
+          s.team === "組織" && !s.returnDay
+            ? m.agent || activeStaff()
+            : activeStaff(),
+        p = s.people[id],
+        who = senderFor(id),
+        v = voices[p.kind];
+      const tough = ["no", "protest", "excuse"].includes(key),
+        level = mood(p, t),
+        repeat = p.last === key;
+      shiftMood(p, tough ? 1 : key === "report" ? -1 : 0);
+      p.last = key;
+      m.seenAt =
+        t +
+        pick([
+          0,
+          1400 + rand(7000),
+          3000,
+          rand(120) < 12 - level || p.kind === "無関心"
+            ? (2 + rand(150)) * 60000
+            : 500,
+        ]);
+      const at = m.seenAt;
+      if (tough) {
+        p.strikes++;
+        if (rand(15) < level + p.strikes) {
+          p.strikes = 0;
+          (s.reviews ??= []).push(at + (rand(2) ? 0 : (1 + rand(5)) * hour));
+          s.reviews.sort((a, b) => a - b);
+        }
       }
-      m.seenAt = m.sent + 1500 + rand(5000);
-      msg(
-        alias() + "、" + responseLine(agent, n, m),
-        m.seenAt + 1500 + rand(5000),
-        false,
-        senderFor(agent),
-        false,
-        3000 + rand(3500),
-      );
+      const roll = rand(100);
+      if (
+        roll <
+        (m.failure || m.quota
+          ? 12
+          : level >= 5 && (tough || p.kind === "気分屋")
+            ? 3
+            : 0)
+      ) {
+        s.calls.unshift([at + 2300, 1, who, !!m.quota, "", id]);
+      } else if (roll >= (p.kind === "無関心" ? 45 : 18)) {
+        const again = (m.depth || 0) < 2 && rand(12) < level + 1;
+        const delay = roll < 36 ? 18000 : 2600 + rand(4600);
+        let line = v[key === "wait" ? 2 : tough || key === "sorry" ? 3 : 1];
+        if (repeat && rand(2) && !["事務的", "偽善的"].includes(p.kind))
+          line =
+            draw("repeat", [
+              "前と同じだな。",
+              "その返事は前にも聞いた。",
+              "またか。",
+            ]) + line;
+        msg(line, at + rand(2500), false, who, false, delay);
+        const r = s.mail[0];
+        if (delay > 10000) {
+          r.typing = r.t - delay;
+          r.edges = [4000, 7000, 9800, 14500].map((x) => r.typing + x);
+        }
+        if (again) {
+          msg(v[4], r.t + pick([1200, 3000, 3 * hour, day]), true, who, false);
+          s.mail[0].depth = (m.depth || 0) + 1;
+        }
+      }
+      if (m.recall)
+        s.followUp = {
+          at: at + (2 + rand(5)) * hour,
+          line:
+            "前回の「" +
+            m.recall +
+            "」と今回の「" +
+            m.reply +
+            "」。両方残しておく。",
+        };
       save();
       render();
       bottom();
+    }
+    const phone = document.createElement("dialog");
+    phone.id = "phone";
+    document.body.append(phone);
+    let ringing, audioCtx;
+    function unlockSound() {
+      if (s?.tone === "on" && window.AudioContext) {
+        audioCtx ??= new AudioContext();
+        audioCtx.resume().catch(() => {});
+      }
+    }
+    document.addEventListener("click", unlockSound);
+    function dismiss() {
+      phone.close();
+      ringing = null;
+      if (s?.buzz === "on") navigator.vibrate?.(0);
+    }
+    function answer(result) {
+      if (!ringing || pending || paused) return;
+      const call = s.calls.find((c) => c[0] === ringing[0] && !c[4]);
+      dismiss();
+      if (!call || !s.bal) return;
+      call[4] = result;
+      const p = s.people[call[5] || activeStaff()];
+      if (rand(3)) {
+        if (result !== "応答") shiftMood(p, 1);
+        msg(
+          (result === "拒否"
+            ? "着信拒否。"
+            : result === "応答"
+              ? "出られるのは分かった。"
+              : "応答なし。") +
+            (call[3] ? "今日の残りを確認。" : voices[p.kind][0]),
+          now(),
+          false,
+          call[2],
+          false,
+        );
+      }
+      save();
+      if (page === "mail") render();
+    }
+    phone.oncancel = (e) => {
+      e.preventDefault();
+      answer("拒否");
+    };
+    phone.onclick = (e) => {
+      if (e.target.dataset.answer) answer(e.target.dataset.answer);
+    };
+    function phoneTick(t) {
+      if (!s?.bal || document.hidden) {
+        if (ringing) dismiss();
+        return;
+      }
+      if (ringing) {
+        if (!s.calls.some((c) => c[0] === ringing[0] && !c[4])) dismiss();
+        else if (t - ringing[0] >= 6500) answer("不在着信");
+        return;
+      }
+      const c = s.calls.find(
+        (c) => !c[4] && c[0] > lastTick && c[0] <= t && t - c[0] < 1200,
+      );
+      if (!c) return;
+      ringing = c;
+      phone.innerHTML =
+        "<section><small>りぺい♡　着信中</small><h2>" +
+        esc(c[2]) +
+        '</h2><div>☎</div><button data-answer="拒否">拒否</button><button data-answer="応答">応答</button></section>';
+      phone.showModal();
+      if (s.buzz === "on") navigator.vibrate?.([180, 160, 180]);
+      if (s.tone === "on" && audioCtx?.state === "running") {
+        const a = audioCtx,
+          o = a.createOscillator(),
+          g = a.createGain();
+        g.gain.value = 0.06;
+        o.connect(g).connect(a.destination);
+        o.start();
+        o.stop(a.currentTime + 0.45);
+      }
     }
     function bottom() {
       let el = document.querySelector(".thread");
@@ -2679,14 +2959,20 @@ ${[
         typing;
       s.mail.forEach((m, i) => {
         if (m.t > t) {
-          if (m.typing <= t) typing = m;
+          if (m.typing <= t && !(m.edges?.filter((a) => a <= t).length % 2))
+            typing = m;
           return;
         }
         if (m.pin && (!pin || pin.t < m.t)) pin = m;
         let choices =
           m.ask && !m.reply
-            ? ["確認しました", "もう少し待ってください", "すみません"]
-                .map((x, n) => btn(x, "reply(" + i + "," + n + ")"))
+            ? '<label>返信文（任意・候補を押すと送信）<input maxlength="100" autocomplete="off" id="custom' +
+              i +
+              '" data-draft="' +
+              esc(m.uid || String(m.t)) +
+              '"></label>' +
+              optionsFor(m)
+                .map(([, x], n) => btn(x, "reply(" + i + "," + n + ")"))
                 .join("")
             : "";
         events.push([
@@ -2717,12 +3003,18 @@ ${[
               "</small></article>",
           ]);
       });
-      for (let [a, n, who] of s.calls)
+      for (let [a, n, who, , status] of s.calls)
         if (a <= t)
           for (let k = 0; k < n; k++)
             events.push([
               a,
-              '<div class="miss">☎　不在着信 ・ ' +
+              '<div class="miss">☎　' +
+                (status === "応答"
+                  ? "応答・切断"
+                  : status === "拒否"
+                    ? "拒否"
+                    : "不在着信") +
+                " ・ " +
                 esc(who || "担当者") +
                 "<br><small>" +
                 time(a) +
@@ -2984,7 +3276,22 @@ ${[
       const focus = draft?.contains(document.activeElement)
         ? document.activeElement
         : null;
+      const drafts = new Map(
+        [...app.querySelectorAll("[data-draft]")].map((el) => [
+          el.dataset.draft,
+          el,
+        ]),
+      );
+      const editing = document.activeElement;
       app.innerHTML = view();
+      for (const el of app.querySelectorAll("[data-draft]")) {
+        const prev = drafts.get(el.dataset.draft);
+        if (prev) {
+          prev.id = el.id;
+          el.replaceWith(prev);
+          if (editing === prev) prev.focus({ preventScroll: true });
+        }
+      }
       const team = app.querySelector("[name=team]");
       if (team) {
         const fields = team.form.elements;
@@ -3096,13 +3403,18 @@ ${[
     }
     let lastTick = now();
     document.addEventListener("visibilitychange", () => {
+      if (document.hidden && ringing) dismiss();
       if (!paused && !pending && !app.inert && !document.hidden) {
+        lastTick = now();
         stampToday();
         if (page === "mail") render();
       }
     });
     setInterval(() => {
-      if (paused || pending || app.inert) return;
+      if (paused || pending || app.inert) {
+        if (ringing && (paused || !pending)) dismiss();
+        return;
+      }
       let t = now();
       if (
         (advance(t) &&
@@ -3111,7 +3423,9 @@ ${[
           !s.job &&
           ["mail", "home", "events"].includes(page) &&
           (s.mail.some((m) =>
-            [m.t, m.typing, m.seenAt].some((a) => a > lastTick && a <= t),
+            [m.t, m.typing, m.seenAt, ...(m.edges || [])].some(
+              (a) => a > lastTick && a <= t,
+            ),
           ) ||
             s.calls.some(([a]) => a > lastTick && a <= t))) ||
         (s?.bal && !s.job && page === "home" && preview.id !== slot(t).id)
@@ -3119,6 +3433,7 @@ ${[
         render();
       clock();
       if (D(lastTick) !== D(t)) stampToday();
+      if (!pending) phoneTick(t);
       lastTick = t;
     }, 500);
   </script>
