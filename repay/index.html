@@ -3618,7 +3618,20 @@ ${[
       return changedSets.get(words);
     }
     let expression;
-    function displayText(source) {
+    function displayText(source, values) {
+      const text = /[｛{]/u.test(source)
+        ? source
+            .split(/(\{\{[^{}]+\}\}|\{[^{}]+\}|｛[^｛｝]+｝)/gu)
+            .map((part, i) => (i % 2 ? part : replaceWording(part)))
+            .join("")
+        : replaceWording(source);
+      return fillReflection(text, values);
+    }
+    function publicLabel(source) {
+      const text = replaceWording(source);
+      return /[｛{]/u.test(text) ? source : text;
+    }
+    function replaceWording(source) {
       const words = wording();
       if (!words || !hasReplacements(words)) return source;
       const trimmed = source.trim();
@@ -3680,7 +3693,12 @@ ${[
       if (!history) displayed.set(node, (history = new Map()));
       const prev = history.get(attr);
       const original = prev?.value === value ? prev.original : value;
-      const next = displayText(original);
+      const el = attr ? node : node.parentElement;
+      const mail = el?.closest("article[data-index]");
+      const agent = mail && s?.mail?.[mail.dataset.index]?.agent;
+      const next = el?.closest("#gate,title")
+        ? publicLabel(original)
+        : displayText(original, agent ? speakerTags(agent) : undefined);
       if (next === value) return;
       history.set(attr, { original, value: next });
       if (attr) node.setAttribute(attr, next);
@@ -3692,7 +3710,6 @@ ${[
       }
     }
     function translateTree(root) {
-      if (!wording() && !translatedOnce) return;
       if (root.nodeType === 1) {
         if (root.matches("input,textarea,svg,button"))
           for (const attr of ["placeholder", "aria-label"])
@@ -3716,20 +3733,40 @@ ${[
         while (iter.nextNode()) visit(iter.currentNode);
       }
     }
-    let lastWords,
-      translatedOnce = false;
+    let lastWords, lastTags, lastFields;
     function refreshWords() {
-      const next = wording();
-      if (next === lastWords) return;
+      const next = wording(),
+        tags = currentTags();
+      const fields = s
+        ? JSON.stringify([
+            s.day,
+            s.bal,
+            s.goal,
+            s.left,
+            s.rate,
+            s.debt,
+            s.base,
+            s.primary,
+            s.lead,
+            s.deputy,
+            s.borrower,
+            s.nickname,
+            s.lender,
+            s.school,
+            s.grade,
+          ])
+        : "";
+      if (next === lastWords && tags === lastTags && fields === lastFields)
+        return;
       lastWords = next;
-      if (!translatedOnce && (!next || !Object.keys(next).length)) return;
-      translatedOnce = true;
+      lastTags = tags;
+      lastFields = fields;
       translateTree(document.body);
       translateTree(document.querySelector("title"));
     }
     const wordObserver = new MutationObserver((records) => {
       refreshWords();
-      if (!wording() || !hasReplacements(wording())) return;
+
       for (const record of records) {
         if (record.type === "characterData") {
           if (record.target.isConnected) translateTree(record.target);
@@ -4096,8 +4133,17 @@ ${[
           );
         const oldQuery = q.toString();
         q.append("ranges", "'言い回し'!A:E");
+        const noTags = q.toString();
+        q.append("ranges", "'タグ一覧'!A:B");
         let response = await getRanges(q);
         let data = await response.json();
+        if (
+          response.status === 400 &&
+          data.error?.message?.includes("タグ一覧")
+        ) {
+          response = await getRanges(noTags);
+          data = await response.json();
+        }
         if (
           response.status === 400 &&
           data.error?.message?.includes("言い回し")
@@ -4166,6 +4212,8 @@ ${[
         const book = { ...f, sheetId: id, catalog, letters };
         const scenes = readScenes(data, { ...s, ...f });
         if (scenes) book.scenes = scenes;
+        const tags = readTags(data);
+        if (tags) book.tags = tags;
         const changes = readWording(data);
         if (changes) book.wording = changes;
         if (!s) {
@@ -4196,7 +4244,8 @@ ${[
           "件を読み込みました。" +
           (changes
             ? "表示文言を読み込みました。"
-            : "表示文言のタブがないため、現在の文言を維持しました。");
+            : "表示文言のタブがないため、現在の文言を維持しました。") +
+          (tags ? "追加タグ " + Object.keys(tags).length + "件。" : "");
       } catch (e) {
         status.textContent = e.code
           ? "Googleの許可を確認できませんでした。"
@@ -4994,28 +5043,112 @@ ${[
         残高: yen(s.bal),
       };
     }
-    function fillReflection(template, values) {
-      const aliases = {
-        担当者名: "担当者",
-        主担当: "担当者",
-        名前: "本名",
-        借主: "本名",
-        副担当者: "副担当",
-        日付: "未達日",
-        未達額: "不足額",
-        借金残高: "残高",
+    const tagPattern = /\{\{([^{}]+)\}\}|\{([^{}]+)\}|｛([^｛｝]+)｝/gu;
+    const tagAliases = {
+      担当者名: "担当者",
+      主担当: "担当者",
+      名前: "本名",
+      借主: "本名",
+      副担当者: "副担当",
+      未達額: "不足額",
+      借金残高: "残高",
+    };
+    const standardTags = new Set([
+      ...Object.keys(tagAliases),
+      ..."担当者 副担当 担当A 担当B 本名 呼び名 貸主 学校 学年 未達日 提出日 ノルマ 不足額 残高 名称 品名 材料名 評価額 取引内容 日付 今日 基本報酬 日利 借入額".split(
+        " ",
+      ),
+    ]);
+    function readTags(data) {
+      const range =
+        data.valueRanges[
+          Object.keys(bookHeaders).length + Object.keys(wordingTabs).length + 1
+        ];
+      if (!range) return null;
+      const [header, ...rows] = range.values || [];
+      if (header?.[0] !== "追加タグ" || header[1] !== "置き換え内容")
+        throw Error("タグ一覧の見出しを確認してください。");
+      const defs = new Map(),
+        tags = Object.create(null);
+      rows.forEach(([a, b], i) => {
+        const raw = String(a ?? "").trim(),
+          value = String(b ?? "");
+        if (!raw && !value.trim()) return;
+        const match = raw.match(/^\{([^{}]+)\}$|^｛([^｛｝]+)｝$/u);
+        const name = (match?.[1] || match?.[2] || raw).trim();
+        const line = "タグ一覧 " + (i + 2) + "行目";
+        if (
+          i >= 500 ||
+          !name ||
+          name.length > 40 ||
+          /[{}｛｝\r\n]/u.test(name) ||
+          /^__.*__$/.test(name) ||
+          ["prototype", "constructor"].includes(name) ||
+          !value.trim() ||
+          value.length > 500
+        )
+          throw Error(
+            line +
+              "を確認してください。追加は501行目まで、タグ名40文字、内容500文字以内です。",
+          );
+        if (standardTags.has(name) || defs.has(name))
+          throw Error(line + "のタグ名が重複しています。");
+        defs.set(name, value);
+      });
+      const visiting = new Set();
+      function compile(name) {
+        if (Object.hasOwn(tags, name)) return tags[name];
+        if (visiting.has(name))
+          throw Error("タグ一覧で参照が循環しています。" + name);
+        visiting.add(name);
+        let size = 0;
+        const body = defs.get(name).replace(tagPattern, (token, a, b, c) => {
+          const key = (a || b || c).trim();
+          const part = defs.has(key) ? compile(key) : token;
+          if ((size += part.length) > 2000)
+            throw Error("タグ一覧の展開が長すぎます。" + name);
+          return part;
+        });
+        if (body.length > 2000)
+          throw Error("タグ一覧の展開が長すぎます。" + name);
+        visiting.delete(name);
+        return (tags[name] = body);
+      }
+      for (const name of defs.keys()) compile(name);
+      return tags;
+    }
+    function currentTags() {
+      return s?.tags ?? (!s ? stagedBook?.book?.tags : null);
+    }
+    function fillReflection(template, values = {}) {
+      if (!/[｛{]/u.test(template)) return template.replace(/\r\n?/g, "\n");
+      const tags = currentTags();
+      const fields = s ? reflectionValues(s.day) : {};
+      delete fields.未達日;
+      delete fields.提出日;
+      if (s)
+        Object.assign(fields, {
+          今日: isoDay(s.day),
+          基本報酬: yen(Number(s.base)),
+          日利: Number(s.rate) + "％",
+          借入額: yen(Number(s.debt)),
+        });
+      Object.assign(fields, values);
+      fields.日付 = fields.未達日 ?? fields.今日;
+      const resolve = (token, a, b, c) => {
+        const name = (a || b || c).trim();
+        const key = Object.hasOwn(tagAliases, name) ? tagAliases[name] : name;
+        return Object.hasOwn(fields, key) && fields[key] != null
+          ? String(fields[key])
+          : token;
       };
       return template
-        .replace(
-          /\{\{([^{}]+)\}\}|\{([^{}]+)\}|｛([^｛｝]+)｝/gu,
-          (token, a, b, c) => {
-            const tag = (a || b || c).trim();
-            const key = Object.hasOwn(aliases, tag) ? aliases[tag] : tag;
-            return Object.hasOwn(values, key) && values[key] != null
-              ? String(values[key])
-              : token;
-          },
-        )
+        .replace(tagPattern, (token, a, b, c) => {
+          const name = (a || b || c).trim();
+          return tags && Object.hasOwn(tags, name)
+            ? tags[name].replace(tagPattern, resolve)
+            : resolve(token, a, b, c);
+        })
         .replace(/\r\n?/g, "\n");
     }
     function makeReflection() {
@@ -5401,6 +5534,12 @@ ${[
     function senderFor(id) {
       return (s.team === "組織" ? staff[id].role + "・" : "") + staffName(id);
     }
+    function speakerTags(agent) {
+      return {
+        担当者: staffName(agent),
+        副担当: staffName(agent === "lead" ? "deputy" : "lead"),
+      };
+    }
     function msg(
       x,
       t,
@@ -5437,7 +5576,7 @@ ${[
       s.mail.unshift({
         uid: crypto.randomUUID?.() ?? due + "-" + s.mail.length,
         topic: ask && /予定|進み具合/.test(x) ? "plan" : "",
-        x,
+        x: fillReflection(x, { ...speakerTags(agent), 今日: isoDay(D(t)) }),
         agent,
         t: due,
         ask,
@@ -7519,8 +7658,8 @@ ${[
           const current = await reg.getNotifications({ tag: noticeTag });
           if (count && noticesOn()) {
             if (!current.some((n) => n.data?.count === count))
-              await reg.showNotification(displayText("りぺい♡"), {
-                body: displayText("未読") + " " + count + displayText("件"),
+              await reg.showNotification(publicLabel("りぺい♡"), {
+                body: publicLabel("未読") + " " + count + publicLabel("件"),
                 icon: "./icon-192.png",
                 badge: "./icon-96.png",
                 tag: noticeTag,
