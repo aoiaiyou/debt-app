@@ -769,6 +769,387 @@
       border-bottom: 1px dotted #efd8e2;
       flex-wrap: wrap;
     }
+    body {
+      background-color: #fff4fa;
+      background-image:
+        url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='132' height='144'%3E%3Cpath fill='%23fff' d='M30 10q1 15 13 16Q31 27 30 42Q29 27 17 26Q29 25 30 10M98 91q1 9 8 10q-7 1-8 10q-1-9-8-10q7-1 8-10'/%3E%3Ccircle cx='80' cy='49' r='3' fill='%23fff'/%3E%3C/svg%3E"),
+        radial-gradient(#fff9 1.6px, transparent 2px),
+        linear-gradient(155deg, #ffdae8 0%, #fff1ef 36%, #f1e7ff 76%, #ffdfed);
+      background-size:
+        132px 144px,
+        14px 14px,
+        cover;
+      background-attachment: fixed;
+      color: #62384e;
+    }
+    main {
+      padding-top: 10px;
+      max-width: 470px;
+    }
+    header {
+      justify-content: center;
+      flex-direction: column-reverse;
+      gap: 0;
+      padding: 5px 0;
+    }
+    header small {
+      font-size: 11px;
+      letter-spacing: 0.12em;
+      color: #a33764;
+    }
+    .brand,
+    #gate h1 {
+      color: #ed4184;
+      letter-spacing: 0.02em;
+      font-size: 36px;
+      line-height: 1.15;
+      font-weight: 1000;
+      paint-order: stroke fill;
+      -webkit-text-stroke: 5px white;
+      filter: drop-shadow(0 3px 0 #ef9fb7);
+      transform: rotate(-4deg);
+    }
+    .brand:before,
+    .brand:after {
+      content: "✦";
+      display: inline-block;
+      font-size: 23px;
+      vertical-align: middle;
+      color: #ffbe34;
+      margin: 0 9px;
+      transform: rotate(12deg);
+    }
+    .brand:after {
+      color: #bf8fee;
+    }
+    #syncButton,
+    #lockNow {
+      border-radius: 99px;
+      padding: 4px 12px;
+      margin: 5px 3px;
+      font-size: 11px;
+      box-shadow: 0 2px 0 #e9bbce;
+    }
+    small,
+    footer {
+      color: #845067;
+    }
+    #app > section:not(.loan, .paper),
+    .daily section,
+    #cloudPanel {
+      border: 2px solid white;
+      box-shadow:
+        0 4px 0 #eebcd178,
+        0 8px 22px #b54e8c12,
+        inset 0 0 0 1px #f6ddec;
+    }
+    #app > .hero {
+      background:
+        radial-gradient(#fffb 1px, transparent 1.6px) 0 0/10px 10px,
+        linear-gradient(115deg, #fff3d4, #ffd3e4 57%, #e0c9ff);
+      padding: 20px 34% 18px 18px;
+      isolation: isolate;
+      min-height: 153px;
+      border: 3px solid white !important;
+      box-shadow:
+        0 5px 0 #efaac266,
+        inset 0 0 0 2px #fff7 !important;
+    }
+    #app > .hero:before {
+      content: "";
+      position: absolute;
+      right: -36px;
+      top: 15px;
+      border-radius: 50%;
+      width: 105px;
+      height: 105px;
+      box-shadow:
+        0 0 0 11px #a4e4ee,
+        0 0 0 22px #fff6b5,
+        0 0 0 33px #ffa7bf,
+        0 0 0 38px #fffd;
+      z-index: -1;
+    }
+    .hero .cheer {
+      width: 39%;
+      right: 0;
+      bottom: -4px;
+      filter: drop-shadow(0 3px 0 #ab477e28);
+    }
+    .hero h1 {
+      color: #b62460;
+      font-size: clamp(23px, 7.8vw, 36px);
+      letter-spacing: 0;
+      margin: 5px 0;
+      line-height: 1.28;
+      text-shadow: 0 2px white;
+      font-variant-numeric: tabular-nums;
+    }
+    .hero h1.long {
+      font-size: clamp(17px, 5.2vw, 24px);
+    }
+    .hero small {
+      color: #8b405e;
+    }
+    #app > .hero small {
+      display: block;
+      font-size: clamp(10px, 2.9vw, 13px);
+    }
+    .hero .cheerline {
+      font-size: 12px;
+      line-height: 1.5;
+      color: #98335c;
+      display: block;
+      margin-top: 8px;
+    }
+    .glints {
+      pointer-events: none;
+    }
+    .glints i {
+      position: absolute;
+      font-size: 19px;
+      color: #fff;
+      line-height: 1;
+      font-style: normal;
+      text-shadow: 0 1px 3px #ffad4f;
+      animation: shine 3.2s ease-in-out infinite alternate;
+    }
+    .glints i:first-child {
+      top: 8%;
+      right: 33%;
+    }
+    .glints i:nth-child(2) {
+      top: 36%;
+      right: 3%;
+      animation-delay: -1.2s;
+      font-size: 25px;
+    }
+    .glints i:nth-child(3) {
+      bottom: 12%;
+      right: 35%;
+      animation-delay: -2s;
+      font-size: 14px;
+    }
+    .glints i:last-child {
+      top: 5%;
+      right: 7%;
+      font-size: 13px;
+      animation-delay: -0.6s;
+    }
+    @keyframes shine {
+      from {
+        transform: scale(0.74) rotate(-14deg);
+        opacity: 0.65;
+      }
+      to {
+        transform: scale(1.12) rotate(14deg);
+      }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .glints i {
+        animation: none;
+      }
+    }
+    #app > .quest {
+      padding: 16px 18px;
+      text-align: center;
+      background: linear-gradient(white, #fffafd);
+      font-size: 14px;
+    }
+    .quest .row {
+      font-size: 16px;
+      color: #93395f;
+    }
+    .quest .row:before {
+      content: "★";
+      color: #ffb22f;
+    }
+    .quest b {
+      margin-left: auto;
+    }
+    .quest small {
+      display: block;
+      font-size: 11px;
+    }
+    progress {
+      display: block;
+      height: 15px;
+      border: 0;
+      background: #fde5ee;
+      border-radius: 20px;
+      overflow: hidden;
+    }
+    progress::-webkit-progress-value {
+      border-radius: 15px;
+      background:
+        repeating-linear-gradient(115deg, #fff3 0 7px, transparent 7px 14px),
+        linear-gradient(90deg, #fb6eab, #fcaa78);
+    }
+    button.primary {
+      position: relative;
+      border: 2px solid white;
+      border-radius: 99px;
+      background: linear-gradient(#ff7fac, #ec377a 65%, #dc296f);
+      box-shadow:
+        0 3px 0 #ba2c65,
+        0 6px 14px #ee538635,
+        inset 0 2px 0 #ffffff45;
+      text-shadow: 0 1px 2px #ac205d;
+      padding: 12px;
+    }
+    .quest .primary:before,
+    .quest .primary:after {
+      content: "✦";
+      position: absolute;
+      left: 8%;
+      color: #fff6ac;
+    }
+    .quest .primary:after {
+      left: auto;
+      right: 8%;
+    }
+    .shortcuts {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 11px 8px;
+      margin: 18px 0 12px;
+    }
+    .shortcuts button {
+      position: relative;
+      margin: 0;
+      padding: 9px 0 8px;
+      line-height: 1.6;
+      border: 2px solid white;
+      background: linear-gradient(155deg, #fff 10%, var(--tint, #ffdeec));
+      box-shadow:
+        0 4px 0 #e1aebe80,
+        0 6px 12px #be698511;
+      font-size: clamp(10px, 2.85vw, 13px);
+      border-radius: 20px;
+    }
+    .shortcuts button:nth-child(2),
+    .shortcuts button:nth-child(6) {
+      --tint: #ffefc8;
+    }
+    .shortcuts button:nth-child(3),
+    .shortcuts button:nth-child(4) {
+      --tint: #ecddff;
+    }
+    .shortcuts button:nth-child(5) {
+      --tint: #cff6ec;
+    }
+    .charm {
+      position: static;
+      display: block;
+      width: 40px;
+      height: 41px;
+      margin: 0 auto 4px;
+      filter: drop-shadow(0 2px 0 white);
+    }
+    .counter {
+      position: absolute;
+      right: 4px;
+      top: 2px;
+      color: white;
+      background: #da245e;
+      min-width: 22px;
+      line-height: 20px;
+      border-radius: 20px;
+      border: 2px solid #fff;
+      padding: 0 3px;
+      font-size: 11px;
+    }
+    .daily .hero {
+      background: linear-gradient(110deg, #e5e1ff, #ffeece);
+      padding-right: 124px;
+    }
+    .daily .hero .cheer {
+      max-width: 128px;
+    }
+    .daily h2,
+    .book h2,
+    .prefs > small,
+    #app > h1 {
+      color: #b03268;
+    }
+    .daily h2:before,
+    .book h2:before,
+    .prefs > small:before {
+      content: "✦ ";
+      color: #ffad3d;
+    }
+    #app > .book {
+      background:
+        repeating-linear-gradient(90deg, #fff1f7 0 9px, #fff 9px 18px) top/100%
+          10px no-repeat,
+        white;
+    }
+    .prefs .pref span:first-child {
+      background: #fff0f6;
+      border-radius: 14px;
+      padding: 4px;
+    }
+    #gate {
+      background: linear-gradient(150deg, #fff, #fff2f7);
+      border: 3px solid #fff;
+    }
+    #gate::backdrop {
+      background:
+        radial-gradient(white 1.5px, transparent 2px) 0 0/18px 18px,
+        linear-gradient(145deg, #ffd4e5, #fff4de, #e6d5ff);
+    }
+    #gate .cheer {
+      position: static;
+      width: 94px;
+      display: block;
+      margin: auto;
+    }
+    #gate h1 {
+      margin-bottom: 20px;
+    }
+    @media (max-width: 355px) {
+      main {
+        padding-inline: 10px;
+      }
+      .quest .row {
+        font-size: 14px;
+      }
+      .hero .cheerline {
+        font-size: 11px;
+      }
+      .daily .hero {
+        padding-right: 107px;
+      }
+    }
+    #app > .hero {
+      font-size: clamp(12px, 3.6vw, 15px);
+      padding-right: 37%;
+    }
+    .hero .cheerline {
+      text-wrap: balance;
+    }
+    .hero h1 {
+      font-size: clamp(22px, 7.4vw, 34px);
+    }
+    .hero h1.long {
+      font-size: clamp(16px, 5.05vw, 24px);
+    }
+    #gate input:focus-visible,
+    button:focus-visible {
+      outline: 3px solid #97459d;
+      outline-offset: 3px;
+    }
+    @media (max-height: 710px) {
+      #gate .cheer {
+        width: 58px;
+      }
+      #gate {
+        padding: 15px;
+      }
+      #gate input {
+        padding: 5px;
+      }
+    }
   </style>
   <dialog id="gate"></dialog>
   <main hidden>
@@ -780,7 +1161,7 @@
         "
       >
         りぺい♡</button
-      ><small>今日も一歩ずつ♡</small>
+      ><small>がんばる女の子を全力応援！</small>
     </header>
     <div style="text-align: center">
       <small id="syncState" role="status">このブラウザに保存</small>
@@ -824,6 +1205,118 @@
     </footer>
   </main>
   <script>
+    const bow45 =
+      '<path fill="#ff79a0" d="M0 0Q-22-25-20-6Q-25 14 0 3Q24 16 20-5Q21-23 0 0Z"/><path d="M-10-4L0 1L10-4"/><circle r="6" fill="#ffcada"/>';
+    function mascot() {
+      const pom = (x, y, c, light) =>
+        '<g transform="translate(' +
+        x +
+        " " +
+        y +
+        ')"><path fill="' +
+        c +
+        '" d="M0-25L6-18L14-22L16-13L24-11L20-3L26 3L19 8L20 17L11 17L6 25L-1 20L-10 25L-13 16L-22 16L-20 6L-26 1L-20-6L-23-14L-13-15L-9-24Z"/><path fill="none" stroke="' +
+        light +
+        '" stroke-width="4" d="M-14 2l8-5-3-8M-6 12l6-8 7 9M4-13l2 9 9 1"/></g>';
+      return `<svg viewBox="0 0 176 170" class="cheer" aria-hidden="true" stroke="#754350" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" fill="#fffdf8">
+ <g transform="rotate(7 88 86)">
+ <path d="M51 65C21 9 58-22 75 54M96 53C113-21 151 9 125 68"/>
+ <path stroke="#ffc0d3" stroke-width="9" d="M57 45Q52 31 55 24M114 46Q122 24 121 27"/>
+ <path d="M61 119Q87 107 114 122L130 164H47Z" fill="#ff6999"/>
+ <path d="M62 124L88 145L114 124" stroke="#fff" stroke-width="6" fill="none"/>
+ <path d="M58 53Q87 42 118 54C155 71 156 127 89 128C18 128 18 71 58 53Z"/>
+ <g transform="translate(115 51) rotate(21)">${bow45}</g>
+ <g fill="#ffb3c0" stroke="none"><ellipse cx="58" cy="100" rx="12" ry="7"/><ellipse cx="118" cy="100" rx="12" ry="7"/></g>
+ <ellipse cx="66" cy="86" rx="4" ry="6" fill="#653e48"/><circle cx="65" cy="84" r="2" stroke="none"/>
+ <path d="M116 82L106 87L116 90" fill="none" stroke-width="4"/>
+ <path d="M80 97Q88 103 95 97Q89 116 80 97Z" fill="#ff7791"/>
+ <path d="M76 94Q80 100 87 94Q94 101 99 94" fill="none"/>
+ <path d="M60 132Q29 110 28 132Q32 150 54 152M115 134Q144 111 147 127Q151 143 123 154"/>
+ </g>${pom(33, 115, "#ff9bbd", "#fff0ee")}${pom(147, 129, "#ffcd56", "#fff4b2")}
+ </svg>`;
+    }
+    const sparkle45 =
+      '<span class="glints" aria-hidden="true"><i>✦</i><i>✦</i><i>✦</i><i>✦</i></span>';
+    function cheerLine(t) {
+      const h = +date(t).slice(11, 13);
+      const lines = !s.left
+        ? [
+            "今日のゴールに到着！ 花まるだよ♡",
+            "やったね！ 今日のぶんはクリア♡",
+            "今日のがんばりに拍手〜っ！",
+          ]
+        : h < 6 || h >= 21
+          ? [
+              "そろそろひと息。今日もおつかれさま♡",
+              "肩の力をぬいて、深呼吸しよっ♪",
+              "おやすみ前に、自分にもおつかれさま♡",
+            ]
+          : h < 12
+            ? [
+                "おはよう！ 今日もいっしょにいこう♡",
+                "新しい一日、マイペースでいこう♪",
+                "今日のきみに、朝いちばんのエール！",
+              ]
+            : [
+                "がんばるきみの、いちばんの味方だよ♡",
+                "小さな一歩も、ちゃんと花まる！",
+                "きみのペースでいこう♪",
+              ];
+      return lines[(D(t) + Math.floor(h / 3)) % lines.length];
+    }
+    function charm(k) {
+      const art = [
+        '<rect x="4" y="10" width="36" height="25" rx="5" fill="#fff"/><path d="M6 13L22 25L38 13M7 32L17 22M37 32L27 22"/> <path fill="#ff739b" d="M22 20C13 10 9 22 22 29C35 22 31 10 22 20Z"/>',
+        '<path fill="#ffcd77" d="M6 18Q0 12 10 6Q16 3 18 10M26 10Q32 2 38 9Q44 15 37 18"/><path d="M13 34L9 39M31 34L35 39"/><circle cx="22" cy="23" r="15" fill="#fff"/><path d="M22 14V23L29 26"/>',
+        '<path fill="#ff9db9" d="M5 17H39V37H5Z"/><rect x="3" y="13" width="38" height="8" rx="2" fill="#fff"/><path fill="#ffdc81" d="M19 13H25V37H19ZM22 13C2 14 9-5 22 13C35-5 42 14 22 13Z"/>',
+        '<path fill="#fff" d="M6 5H38V38H6Z"/><path d="M12 31L19 22L24 26L33 14" stroke="#b784de" stroke-width="4"/><path fill="#ffde76" d="M31 4L34 10L41 11L36 16L37 23L31 19L25 23L26 16L21 11L28 10Z"/>',
+        '<rect x="7" y="5" width="31" height="34" rx="4" fill="#99e4d7"/><path d="M8 34H38V39H10Q6 39 8 34" fill="#fff"/><path d="M14 6V33"/><rect x="19" y="12" width="14" height="11" rx="2" fill="#fff"/><path d="M23 17H29"/>',
+        '<path fill="#fff" d="M9 4H29L36 11V39H9Z"/><path d="M29 4V12H36M15 16H28M15 22H26M15 28H20"/><circle cx="32" cy="31" r="8" fill="#ffacc4"/><path d="M28 31L31 34L36 28" stroke="#fff"/>',
+      ];
+      return (
+        '<svg class="charm" aria-hidden="true" viewBox="0 0 44 44" stroke="#754454" stroke-width="2.1" fill="none" stroke-linecap="round" stroke-linejoin="round">' +
+        art[k] +
+        "</svg>"
+      );
+    }
+    function shortcuts(t) {
+      const count =
+        s.mail.filter((m) => m.t <= t && m.t > (s.seen || 0) && !m.read)
+          .length +
+        s.calls.reduce(
+          (n, [at, k, , , status]) =>
+            n +
+            (at <= t && at > (s.seen || 0) && !["応答", "拒否"].includes(status)
+              ? k
+              : 0),
+          0,
+        );
+      return (
+        '<div class="shortcuts">' +
+        [
+          "おてがみ・着信",
+          "定時連絡",
+          "大切なもの",
+          "わたしの歩み",
+          "返済通帳",
+          "お約束・借用書",
+        ]
+          .map((name, i) => {
+            const n = i === 0 ? count : i === 1 ? s.contacts.length : 0;
+            return btn(
+              charm(i) +
+                name +
+                (n ? '<span class="counter">' + n + "</span>" : ""),
+              (i === 3 ? "selectedMonth='';" : "") +
+                "go('" +
+                ["mail", "contacts", "items", "reports", "log", "rules"][i] +
+                "')",
+            );
+          })
+          .join("") +
+        "</div>"
+      );
+    }
     const app = document.querySelector("#app"),
       key = "repay-demo-v1",
       hour = 3600000,
@@ -850,9 +1343,7 @@
       box = (x) => "<section>" + x + "</section>",
       home = btn("ホームへ", "go('home')"),
       hero = (x) =>
-        '<section class="hero">' +
-        x +
-        `<svg viewBox="0 0 130 150" fill="white" stroke="#734756" stroke-width="3"><path d="M28 146Q8 124 30 110C-1 92 16 60 32 55C1 -9 49 -9 55 49L68 49C74 -16 121 4 90 56Q136 89 97 110Q121 126 102 151Z"/><path stroke="#ffb0ca" stroke-width="8" stroke-linecap="round" d="M38 40l-5 -16M83 40l6 -16"/><g fill="#734756"><circle cx="42" cy="78" r="3"/><circle cx="82" cy="78" r="3"/></g><path d="M54 86q4 7 8 0q4 7 8 0" fill="none"/><path stroke="#ffa6bd" stroke-width="8" stroke-linecap="round" d="M29 88h6M91 88h6"/><path fill="#ff679e" d="M62 146C-2 102 55 99 62 117C76 95 120 112 62 146Z"/><path fill="#ffca56" stroke="none" d="M109 28l5 11 11 3-11 4-5 11-4-11-11-4 11-3Z"/></svg></section>`;
+        '<section class="hero">' + x + mascot() + sparkle45 + "</section>";
     let s,
       page = "home",
       preview,
@@ -5834,11 +6325,15 @@ ${[
             stamp(t).slice(0, 5) +
             "　" +
             preview.label +
-            "</small><h1>" +
+            '</small><h1 class="' +
+            (s.bal >= 10000000 ? "long" : "") +
+            '">' +
             yen(s.bal) +
             "</h1>残りの借金 ・ 日利 " +
             s.rate +
-            "%",
+            '%<span class="cheerline">' +
+            cheerLine(t) +
+            "</span>",
         ) +
         (s.noticeDay > s.day
           ? box(
@@ -5848,48 +6343,26 @@ ${[
             )
           : "") +
         (result ? box("前回のお仕事　" + esc(result)) : "") +
-        box(
-          '<div class="row">きょうのノルマ <b>' +
-            yen(s.goal) +
-            '</b></div><progress max="' +
-            (s.goal || 1) +
-            '" value="' +
-            (s.goal ? s.goal - s.left : 1) +
-            '"></progress>' +
-            (s.left
-              ? "あと " + yen(s.left) + "！ 一歩ずついこう♡"
-              : "達成！ がんばったね♡") +
-            (reviewText() ? "<p>" + reviewText() + "</p>" : "") +
-            (s.free ? "<p>次の成功報酬は0円</p>" : "") +
-            (s.half === s.day ? "<p>本日の報酬は半額</p>" : "") +
-            (used
-              ? "<hr>この時間のお仕事は終了しました"
-              : btn("✦　おしごとする　›", "go('check')", "primary") +
-                "<small>実行後は取り消せません。報告は60分以内に。</small>"),
-        ) +
-        '<div class="grid">' +
-        btn(
-          "💌 おてがみ・着信 " +
-            (s.mail.filter((m) => m.t <= t && m.t > (s.seen || 0) && !m.read)
-              .length +
-              s.calls.reduce(
-                (sum, [a, n, , , status]) =>
-                  sum +
-                  (a <= t &&
-                  a > (s.seen || 0) &&
-                  !["応答", "拒否"].includes(status)
-                    ? n
-                    : 0),
-                0,
-              )),
-          "go('mail')",
-        ) +
-        btn("⏰ 定時連絡 " + (s.contacts.length || ""), "go('contacts')") +
-        btn("🎀 大切なもの", "go('items')") +
-        btn("🌷 わたしの歩み", "selectedMonth='';go('reports')") +
-        btn("📖 返済通帳", "go('log')") +
-        "</div>" +
-        btn("💌 お約束・借用書", "go('rules')") +
+        '<section class="quest">' +
+        '<div class="row">きょうのノルマ <b>' +
+        yen(s.goal) +
+        '</b></div><progress max="' +
+        (s.goal || 1) +
+        '" value="' +
+        (s.goal ? s.goal - s.left : 1) +
+        '"></progress>' +
+        (s.left
+          ? "あと " + yen(s.left) + "！ 一歩ずついこう♡"
+          : "達成！ がんばったね♡") +
+        (reviewText() ? "<p>" + reviewText() + "</p>" : "") +
+        (s.free ? "<p>次の成功報酬は0円</p>" : "") +
+        (s.half === s.day ? "<p>本日の報酬は半額</p>" : "") +
+        (used
+          ? "<hr>この時間のお仕事は終了しました"
+          : btn("おしごとする　›", "go('check')", "primary") +
+            "<small>実行後は取り消せません。報告は60分以内に。</small>") +
+        "</section>" +
+        shortcuts(t) +
         btn("⚙ せってい", "go('settings')") +
         '<div class="daily">' +
         stamps() +
@@ -6089,7 +6562,9 @@ ${[
         id +
         '" type="password" inputmode="numeric" autocomplete="off" pattern="[0-9]{4}" minlength="4" maxlength="4" required></label>';
       gate.innerHTML =
-        '<form autocomplete="off"><h1>りぺい♡</h1><h2>' +
+        '<form autocomplete="off">' +
+        mascot() +
+        "<h1>りぺい♡</h1><h2>" +
         {
           lock: "おかえりなさい",
           set: has ? "番号の変更" : "画面ロックの設定",
