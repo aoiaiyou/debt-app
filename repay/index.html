@@ -605,6 +605,121 @@
     .copy {
       white-space: pre-wrap;
     }
+    .loan {
+      color: #202e3f;
+      background: #fffefa;
+      border: 1px solid #bbbcb9;
+      border-top: 4px solid #23374e;
+      border-radius: 2px;
+      box-shadow: 0 6px 16px #48383818;
+      text-align: left;
+      padding: clamp(12px, 4vw, 22px);
+      font:
+        normal 14px/1.75 "Yu Mincho",
+        "Hiragino Mincho ProN",
+        serif;
+    }
+    .loan .filing {
+      display: flex;
+      justify-content: space-between;
+      font-size: 12px;
+      color: #485463;
+    }
+    .loan h1 {
+      text-align: center;
+      font-size: 24px;
+      letter-spacing: 0.32em;
+      text-indent: 0.32em;
+      margin: 18px auto;
+      color: inherit;
+    }
+    .loan .recipient {
+      display: inline-block;
+      border-bottom: 1px solid;
+      padding-right: 1em;
+      font-size: 16px;
+    }
+    .loan h2 {
+      font-size: 14px;
+      color: inherit;
+      margin: 16px 0 4px;
+      letter-spacing: 0.06em;
+    }
+    .loan .entries {
+      border: 1px solid #546274;
+    }
+    .loan label {
+      display: flex;
+      align-items: stretch;
+      margin: 0;
+      font-weight: normal;
+    }
+    .loan label + label {
+      border-top: 1px solid #9199a2;
+    }
+    .loan label span {
+      display: grid;
+      place-items: center;
+      flex: 0 0 7em;
+      border-right: 1px solid #9199a2;
+      background: #eef1f3;
+    }
+    .loan label b {
+      background: transparent;
+      color: inherit;
+      padding: 0 10px 0 0;
+      align-self: center;
+      padding-right: 10px;
+      font-weight: normal;
+    }
+    .loan input,
+    .loan textarea {
+      font-weight: normal;
+      font-family: inherit;
+      font-size: 16px;
+      line-height: 1.5;
+      min-width: 0;
+      flex: 1;
+      background: transparent;
+      border: 0;
+      margin: 0;
+      padding: 10px 8px;
+      border-radius: 0;
+      color: inherit;
+    }
+    .loan input[type="number"] {
+      text-align: right;
+      font-variant-numeric: tabular-nums;
+      appearance: textfield;
+    }
+    .loan input::-webkit-inner-spin-button {
+      appearance: none;
+    }
+    .loan :is(input, textarea):focus {
+      outline: 2px solid #446988;
+      outline-offset: -2px;
+      background: #f7fbff;
+    }
+    .loan .terms,
+    .loan .privacy {
+      font-size: 12px;
+      margin: 12px 0;
+    }
+    .loan .privacy {
+      border-top: 1px dashed #a5a9af;
+      padding-top: 10px;
+      color: #634237;
+      font-family: sans-serif;
+    }
+    .loan .submitLoan {
+      background: #23374e;
+      border: 0;
+      border-radius: 3px;
+      color: white;
+      box-shadow: none;
+      letter-spacing: 0.08em;
+      padding: 13px 4px;
+    }
   </style>
   <main>
     <header>
@@ -1963,20 +2078,28 @@ ${[
       );
     }
     function setup() {
-      return (
-        hero(
-          "<small>がんばる女の子を応援します！</small><h1>りぺい♡</h1>今日から、一緒に一歩ずつ♪",
-        ) +
-        box(
-          '<h2>はじめの登録</h2><form onsubmit="start(event)"><div class="row"><label>借金の額（円）<input required name="debt" type="number" min="1" max="99999999" value="500000"></label><label>日利（％）<input required name="rate" type="number" min="0" max="10" step=".01" value="1"></label></div>' +
-            whyField() +
-            '<label>最初の担当者の性格<select name="personality"><option>完全ランダム</option>' +
-            Object.keys(voices)
-              .map((k) => "<option>" + k + "</option>")
-              .join("") +
-            '</select></label><p>プロフィールや連絡時間はあとから選べるよ♡</p><small>初日分の利息は開始時に加算されます。実際のお金は使いません。</small><button class="primary">はじめる ♡</button></form>',
-        )
-      );
+      const [y, m, d] = date(now()).slice(0, 10).split("-").map(Number);
+      return `<section class="loan">
+      <div class="filing"><span>様式 第１号</span><span>申込日　${y}年${m}月${d}日</span></div>
+      <h1>借入申込書</h1>
+      <div class="recipient">${esc(parties[2][2])}　殿</div>
+      <p>私は、下記の条件により金銭の借入れを申し込みます。</p>
+      <form onsubmit="start(event)" autocomplete="off">
+      <h2>一　借入申込内容</h2>
+      <div class="entries">
+      <label><span>借入希望額</span><input name="debt" inputmode="numeric" type="number" min="1" max="99999999" required value="500000"><b>円</b></label>
+      <label><span>利率（日利）</span><input name="rate" inputmode="decimal" type="number" min="0" max="10" step="0.01" required value="1"><b>％</b></label>
+      <label><span>借入理由</span><input required maxlength="40" name="why" placeholder="資金の使途を記入"></label>
+      </div>
+      <h2>二　申込人（債務者）</h2>
+      <div class="entries">
+      <label><span>氏名（本名）</span><input required maxlength="80" name="borrower" placeholder="例　花咲 ひより"></label>
+      <label><span>現住所</span><textarea required maxlength="80" name="borrowAddr" rows="2" placeholder="例　花星市さくら町１丁目２番３号"></textarea></label>
+      </div>
+      <p class="terms">利息は借入当日から発生し、１円未満の端数は切り上げるものとします。</p>
+      <p class="privacy">架空の氏名・住所を記入してください。実際の借入れは発生しません。</p>
+      <button class="submitLoan">上記の内容で申し込む</button>
+      </form></section>`;
     }
     function preferences() {
       const form = (fields, link = "") =>
@@ -2771,6 +2894,15 @@ ${[
       e.preventDefault();
       let f = Object.fromEntries(new FormData(e.target)),
         t = now();
+      for (const k of ["why", "borrower", "borrowAddr"]) {
+        if (k in f) {
+          f[k] = f[k].trim().replace(/[\r\n]+/g, " ");
+          if (!f[k]) {
+            e.target.elements[k].focus();
+            return alert("空白だけでは登録できません。");
+          }
+        }
+      }
       if ((f.from || f.until) && (!f.from || !f.until || f.from > f.until))
         return alert("休暇の日付を確認してね");
       for (const id of ["lead", "deputy", "nickname"])
