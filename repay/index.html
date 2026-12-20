@@ -1239,6 +1239,25 @@
     .thread {
       height: calc(100dvh - 435px);
     }
+    .letterHelp {
+      margin: 12px 0;
+      padding: 12px;
+      border-radius: 16px;
+      background: #fff1f7;
+      font-size: 14px;
+    }
+    .letterHelp summary {
+      color: #98355f;
+      cursor: pointer;
+    }
+    .letterHelp .row {
+      padding: 5px 0;
+      border-bottom: 1px dashed #efc3d7;
+    }
+    .letterHelp code {
+      white-space: nowrap;
+      color: #963567;
+    }
   </style>
   <dialog id="gate"></dialog>
   <main hidden>
@@ -3801,8 +3820,16 @@ ${[
           "<h2>" +
             (tab || { trade: "取引材料", letters: "反省文" }[category]) +
             "</h2>" +
+            (category === "letters" ? reflectionHelp() : "") +
             (lines
-              .map((x) => '<p style="white-space:pre-wrap">' + esc(x) + "</p>")
+              .map(
+                (x) =>
+                  "<p " +
+                  (category === "letters" ? "data-original" : "") +
+                  ' style="white-space:pre-wrap">' +
+                  esc(x) +
+                  "</p>",
+              )
               .join("") || "未登録"),
         ) +
         (category === "work" ? btn("オプション", "go('options')") : "") +
@@ -4291,7 +4318,8 @@ ${[
         a = rows[index];
       return (
         box(
-          '<h2>反省文</h2><p>登録すると、自分の文面だけが使われます。タイトルは管理用です。</p><form onsubmit="saveLetter(event,' +
+          reflectionHelp() +
+            '<h2>反省文</h2><p>登録すると、自分の文面だけが使われます。タイトルは管理用です。</p><form onsubmit="saveLetter(event,' +
             index +
             ')"><label>タイトル（任意）<input name="title" maxlength="40" value="' +
             esc(a?.title || "") +
@@ -4788,12 +4816,107 @@ ${[
       "昨日の約束を果たせませんでした。未達の記録を確認しました。次の報告は時間を守ります。",
       "目標を達成できないまま一日を終えました。今日の返済額を確かめ、進み具合を報告します。",
     ];
+    function reflectionValues(d) {
+      return {
+        担当者: staffName(activeStaff()),
+        副担当: staffName(otherStaff()),
+        担当A: staffName("lead"),
+        担当B: staffName("deputy"),
+        本名: s.borrower,
+        呼び名: alias(),
+        貸主: s.lender,
+        学校: s.school,
+        学年: s.grade,
+        未達日: isoDay(d),
+        提出日: isoDay(d + 1),
+        ノルマ: yen(s.goal),
+        不足額: yen(s.left),
+        残高: yen(s.bal),
+      };
+    }
+    function fillReflection(template, values) {
+      const aliases = {
+        担当者名: "担当者",
+        主担当: "担当者",
+        名前: "本名",
+        借主: "本名",
+        副担当者: "副担当",
+        日付: "未達日",
+        未達額: "不足額",
+        借金残高: "残高",
+      };
+      return template
+        .replace(
+          /\{\{([^{}]+)\}\}|\{([^{}]+)\}|｛([^｛｝]+)｝/gu,
+          (token, a, b, c) => {
+            const tag = (a || b || c).trim();
+            const key = Object.hasOwn(aliases, tag) ? aliases[tag] : tag;
+            return Object.hasOwn(values, key) && values[key] != null
+              ? String(values[key])
+              : token;
+          },
+        )
+        .replace(/\r\n?/g, "\n");
+    }
+    function makeReflection() {
+      const rows = s.letters?.length
+        ? s.letters
+        : reflections.map((body) => ({ body }));
+      const body = draw(
+        "reflection",
+        rows.map((row) => row.body),
+        3,
+      );
+      const row = rows.find((r) => r.body === body);
+      const values = reflectionValues(s.day);
+      return {
+        day: s.day,
+        title: /[{｛]/.test(row.title || "")
+          ? fillReflection(row.title, values)
+          : "",
+        text: fillReflection(body, values),
+      };
+    }
+    function reflectionHelp() {
+      const values = reflectionValues(s.day);
+      const tags = Object.entries(values)
+        .map(
+          ([key, value]) =>
+            '<div class="row"><code>{' +
+            key +
+            "}</code><span>" +
+            esc(value ?? "") +
+            "</span></div>",
+        )
+        .join("");
+      const preview = groupRows("反省文")
+        .map(
+          ([title, body]) =>
+            "<hr><b>" +
+            esc(fillReflection(title, values)) +
+            '</b><p style="white-space:pre-wrap">' +
+            esc(fillReflection(body, values)) +
+            "</p>",
+        )
+        .join("");
+      return (
+        '<details data-original class="letterHelp"><summary>差し込みタグとプレビュー</summary><p>タイトルにタグを入れた場合は反省文の見出しにも表示されます。書き写すのは本文だけです。タイトルや本文に {担当者} 様 のように書くと名前が入ります。敬称は自由に添えてね。金額は円記号付きです。</p>' +
+        tags +
+        "<p>今日が未達だった場合の見本です。実際の文面は日付が変わる時点で決まります。</p>" +
+        preview +
+        "</details>"
+      );
+    }
     function reflectionView() {
       const r = s.reflection;
       return box(
         "<h2>反省文</h2><small>" +
           isoDay(r.day) +
-          ' ・ 未達</small><p class="copy">' +
+          " ・ 未達</small>" +
+          (r.title && !/^標準[0-9]+$/.test(r.title)
+            ? "<h3 data-original>" + esc(r.title) + "</h3>"
+            : "") +
+          '<p class="copy">' +
           esc(r.text) +
           '</p><form onsubmit="sendReflection(event)"><label>句読点も含め、同じ文章を入力してください。<textarea rows="6" name="copy" required></textarea></label><p role="alert"></p><button class="primary">送信する</button></form>',
       );
@@ -4824,6 +4947,7 @@ ${[
         sent: t,
         seenAt: t + 2000,
         choice: "reflection",
+        customText: true,
         recalled: true,
       });
       delete s.reflection;
@@ -5557,14 +5681,7 @@ ${[
           delete s.followUp;
         } else if (at === midnight) {
           if (s.left) {
-            s.reflection = {
-              day: s.day,
-              text: draw(
-                "reflection",
-                s.letters?.length ? s.letters.map((a) => a.body) : reflections,
-                3,
-              ),
-            };
+            s.reflection = makeReflection();
             let i = s.items.find(canSell);
             if (i && rand(3) === 0) {
               i.lost = true;
