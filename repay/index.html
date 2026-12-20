@@ -563,6 +563,48 @@
     section {
       overflow-wrap: anywhere;
     }
+    .prefs {
+      text-align: left;
+      padding: 14px 18px 5px;
+    }
+    .prefs > small {
+      font-weight: bold;
+      color: #bf4578;
+      letter-spacing: 0.08em;
+    }
+    .prefs .pref {
+      display: grid;
+      grid-template-columns: 32px minmax(0, 1fr) 16px;
+      align-items: center;
+      gap: 8px;
+      background: transparent;
+      color: #663950;
+      text-align: left;
+      padding: 13px 0;
+      border: 0;
+      border-bottom: 1px solid #fae3eb;
+      border-radius: 0;
+      box-shadow: none;
+      margin: 0;
+    }
+    .prefs .pref:last-child {
+      border-bottom: none;
+    }
+    .pref span:first-child {
+      font-size: 21px;
+    }
+    .pref span:last-child {
+      color: #ce7197;
+      font-size: 23px;
+    }
+    .pref small {
+      display: block;
+      font-weight: 400;
+      line-height: 1.6;
+    }
+    .copy {
+      white-space: pre-wrap;
+    }
   </style>
   <main>
     <header>
@@ -1853,67 +1895,237 @@ ${[
       paper: promisePage,
     };
 
+    const backSettings = btn("‹ せってい一覧", "go('settings')");
+    let category = "";
+    function sectionFor(k) {
+      category = k;
+      go("preferences");
+    }
+    function settingsMenu() {
+      const count = (a) => (a?.length ? a.length + "件" : "未登録");
+      const rows = [
+        ["me", "🌷", "わたしのこと", s.school + " ・ " + s.grade],
+        ["school", "🏫", "学校生活", "行事 " + count(s.plans)],
+        ["contract", "📄", "ご契約", "日利 " + s.rate + "％"],
+        ["staff", "👤", "担当者", staffName(activeStaff())],
+        [
+          "work",
+          "🎀",
+          "おしごと",
+          yen(+s.base) + " ・ 追加 " + count(s.options),
+        ],
+        ["items", "💎", "大切なもの", count(s.items.filter((a) => !a.lost))],
+        ["trade", "🤝", "取引材料", count(s.materials)],
+        ["contact", "💌", "ご連絡", s.times.join(" / ")],
+        [
+          "letters",
+          "📝",
+          "反省文",
+          s.letters?.length ? count(s.letters) : "標準の文面",
+        ],
+        ["data", "☁️", "データ管理", cloud ? "同期中" : "端末に保存"],
+      ];
+      return (
+        home +
+        "<h1>せってい</h1>" +
+        ["プロフィール", "おしごとと返済", "連絡と記録"]
+          .map(
+            (title, i) =>
+              '<section class="prefs"><small>' +
+              title +
+              "</small>" +
+              rows
+                .slice([0, 4, 7][i], [4, 7, 10][i])
+                .map(([k, icon, label, value]) =>
+                  btn(
+                    "<span>" +
+                      icon +
+                      "</span><span>" +
+                      label +
+                      "<small>" +
+                      esc(value) +
+                      "</small></span><span>›</span>",
+                    k === "items" ? "go('items')" : "sectionFor('" + k + "')",
+                    "pref",
+                  ),
+                )
+                .join("") +
+              "</section>",
+          )
+          .join("")
+      );
+    }
+    function whyField() {
+      return (
+        '<label>借金の理由<input name="why" required maxlength="40" value="' +
+        esc(s?.why ?? "知人の借金を肩代わり") +
+        '"></label>'
+      );
+    }
     function setup() {
       return (
         hero(
           "<small>がんばる女の子を応援します！</small><h1>りぺい♡</h1>今日から、一緒に一歩ずつ♪",
         ) +
         box(
-          "<h2>" +
-            (s ? "せってい" : "はじめの登録") +
-            '</h2><form onsubmit="start(event)">' +
-            (s
-              ? ""
-              : '<div class="row"><label>借金の額（円）<input required name="debt" type="number" min="1" max="99999999" value="500000"></label><label>日利（％）<input required name="rate" type="number" min="0" max="10" step=".01" value="1"></label></div>') +
-            '<label>借金の理由<input name="why" required maxlength="40" value="' +
-            esc(s?.why ?? "知人の借金を肩代わり") +
-            '"></label><label>管理体制（個人は担当1人、組織は複数人）<select name="team"><option>個人</option><option ' +
-            (s?.team === "組織" ? "selected" : "") +
-            ">組織</option></select></label>" +
-            (!s
-              ? '<label>最初の担当者の性格<select name="personality"><option>完全ランダム</option>' +
-                Object.keys(voices)
-                  .map((x) => "<option>" + x + "</option>")
-                  .join("") +
-                "</select></label><small>同じ性格でも、接し方には個人差があります。</small>"
-              : "") +
-            ["tone", "buzz"]
-              .map(
-                (k, i) =>
-                  "<label>着信" +
-                  (i ? "の振動" : "音") +
-                  '<select name="' +
-                  k +
-                  '"><option value="off">オフ</option><option value="on" ' +
-                  (s?.[k] === "on" ? "selected" : "") +
-                  ">オン</option></select></label>",
-              )
+          '<h2>はじめの登録</h2><form onsubmit="start(event)"><div class="row"><label>借金の額（円）<input required name="debt" type="number" min="1" max="99999999" value="500000"></label><label>日利（％）<input required name="rate" type="number" min="0" max="10" step=".01" value="1"></label></div>' +
+            whyField() +
+            '<label>最初の担当者の性格<select name="personality"><option>完全ランダム</option>' +
+            Object.keys(voices)
+              .map((k) => "<option>" + k + "</option>")
               .join("") +
-            '<label>お仕事の基本報酬（円）<input name="base" required type="number" min="100" max="9999999" value="' +
-            (s?.base ?? 10000) +
-            '"></label>' +
-            (s
-              ? '<label>長期休暇の開始<input type="date" name="from" value="' +
-                (s.from || "") +
-                '"></label><label>終了<input type="date" name="until" value="' +
-                (s.until || "") +
-                '"></label>'
-              : "<small>初日分の利息は開始時に加算。実際のお金は使いません。</small>") +
-            studentForm() +
-            staffForm() +
-            partyForm() +
-            dailySettings() +
-            tradeSettings() +
-            '<button class="primary">' +
-            (s ? "保存する" : "はじめる ♡") +
-            "</button></form>",
-        ) +
-        (s ? home : "")
+            '</select></label><p>プロフィールや連絡時間はあとから選べるよ♡</p><small>初日分の利息は開始時に加算されます。実際のお金は使いません。</small><button class="primary">はじめる ♡</button></form>',
+        )
       );
+    }
+    function preferences() {
+      const form = (fields, link = "") =>
+        backSettings +
+        box(
+          '<form onsubmit="start(event)">' +
+            fields +
+            '<button class="primary">保存する</button></form>',
+        ) +
+        link;
+      switch (category) {
+        case "me":
+          return form(
+            '<label>名前（借用書の借主と共通）<input name="borrower" required maxlength="80" value="' +
+              esc(s.borrower || parties[0][2]) +
+              '"></label><small>架空の名前を使ってね。</small>' +
+              studentForm(),
+          );
+        case "school":
+          return form(
+            '<h2>長期休暇</h2><label>開始<input type="date" name="from" value="' +
+              (s.from || "") +
+              '"></label><label>終了<input type="date" name="until" value="' +
+              (s.until || "") +
+              '"></label>',
+            btn("学校行事の登録・編集", "go('plans')"),
+          );
+        case "contract":
+          return form(
+            "<h2>ご契約</h2><p>借入額 " +
+              yen(+s.debt) +
+              "　日利 " +
+              s.rate +
+              "％</p>" +
+              whyField() +
+              partyForm(),
+          );
+        case "staff":
+          return form(
+            '<label>管理体制<select name="team"><option>個人</option><option ' +
+              (s.team === "組織" ? "selected" : "") +
+              ">組織</option></select></label>" +
+              staffForm(),
+          );
+        case "work":
+          return form(
+            '<h2>おしごと</h2><label>基本報酬（円）<input name="base" required type="number" min="100" max="9999999" value="' +
+              s.base +
+              '"></label>',
+            btn("お仕事のオプション", "go('options')"),
+          );
+        case "trade":
+          return form(tradeSettings());
+        case "contact":
+          return form(
+            dailySettings() +
+              ["tone", "buzz"]
+                .map(
+                  (k, i) =>
+                    "<label>着信" +
+                    (i ? "の振動" : "音") +
+                    '<select name="' +
+                    k +
+                    '"><option value="off">オフ</option><option value="on" ' +
+                    (s[k] === "on" ? "selected" : "") +
+                    ">オン</option></select></label>",
+                )
+                .join(""),
+          );
+        case "letters":
+          return backSettings + letterEditor();
+        case "data":
+          return (
+            backSettings +
+            box(
+              "<h2>データ管理</h2>" +
+                btn("同期設定", "cloudSettings()") +
+                btn("バックアップを保存", "backup()") +
+                "<small>設定やおてがみを含む記録をファイルに保存します。共有せず大切に保管してね。</small>",
+            ) +
+            box(btn("最初からやり直す", "reset()"))
+          );
+      }
+    }
+    function backup() {
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(
+        new Blob([JSON.stringify(s)], { type: "application/json" }),
+      );
+      a.download = "repay-" + isoDay(s.day) + ".json";
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+    }
+    function letterEditor(index = -1) {
+      const rows = s.letters || [],
+        a = rows[index];
+      return (
+        box(
+          '<h2>反省文</h2><p>登録すると、自分の文面だけが使われます。タイトルは管理用です。</p><form onsubmit="saveLetter(event,' +
+            index +
+            ')"><label>タイトル（任意）<input name="title" maxlength="40" value="' +
+            esc(a?.title || "") +
+            '"></label><label>本文<textarea required name="body" maxlength="3000" rows="7">' +
+            esc(a?.body || "") +
+            '</textarea></label><button class="primary">' +
+            (a ? "変更を保存" : "文面を登録") +
+            "</button></form>" +
+            (a ? btn("取消", "render()") : ""),
+        ) +
+        rows
+          .map((x, i) =>
+            box(
+              "<b>" +
+                esc(x.title || x.body.slice(0, 22)) +
+                '</b><div class="row">' +
+                btn("編集", "editLetter(" + i + ")") +
+                btn("削除", "deleteLetter(" + i + ")") +
+                "</div>",
+            ),
+          )
+          .join("")
+      );
+    }
+    function editLetter(i) {
+      app.innerHTML = backSettings + letterEditor(i);
+      scrollTo(0, 0);
+    }
+    function saveLetter(e, i) {
+      e.preventDefault();
+      const f = new FormData(e.target),
+        body = f.get("body").trim(),
+        title = f.get("title").trim();
+      const rows = (s.letters ??= []);
+      if (!body || rows.some((x, k) => k !== i && x.body === body))
+        return alert("空欄や同じ本文は登録できません");
+      rows[i < 0 ? rows.length : i] = { body, title };
+      save();
+      render();
+    }
+    function deleteLetter(i) {
+      if (confirm("この文面を削除しますか？")) {
+        s.letters.splice(i, 1);
+        save();
+        render();
+      }
     }
     function tradeSettings() {
       return (
-        '<details><summary>取引材料の設定</summary><p>成立した材料は翌日0時（日本時間）に戻ります。相対値は材料同士を比べる目安です。</p><label>好みで変わる最大幅（±％）<input type="number" min="0" max="100" required name="spread" value="' +
+        '<details open><summary>取引材料の設定</summary><p>成立した材料は翌日0時（日本時間）に戻ります。相対値は材料同士を比べる目安です。</p><label>好みで変わる最大幅（±％）<input type="number" min="0" max="100" required name="spread" value="' +
         (s?.spread ?? 20) +
         '"></label><div id="materials">' +
         (s?.materials?.length ? s.materials : [{}]).map(materialRow).join("") +
@@ -2193,7 +2405,7 @@ ${[
     const defaultTimes = ["08:00", "13:00", "20:00"];
     function dailySettings() {
       return (
-        "<details><summary>定時連絡の時間</summary><p>毎日3回、日本時間でお知らせするよ♡ 1時間以内に報告してね。</p>" +
+        "<details open><summary>定時連絡の時間</summary><p>毎日3回、日本時間でお知らせするよ♡ 1時間以内に報告してね。</p>" +
         (s?.times || defaultTimes)
           .map(
             (v, i) =>
@@ -2563,24 +2775,44 @@ ${[
         return alert("休暇の日付を確認してね");
       for (const id of ["lead", "deputy", "nickname"])
         if (f[id]) f[id] = f[id].trim();
-      f.materials = [...e.target.querySelectorAll(".material")]
-        .map((row) => {
-          const [name, w] = row.querySelectorAll("input");
-          return { name: name.value.trim(), weight: Number(w.value) };
-        })
-        .filter((a) => a.name);
-      if (
-        f.materials.some((a) => !a.weight) ||
-        new Set(f.materials.map((a) => a.name)).size !== f.materials.length
-      )
-        return alert("材料名の重複と相対値を確認してね");
-      f.times = [...e.target.querySelectorAll(".atTime")]
-        .map((el) => el.value)
-        .sort();
-      if (new Set(f.times).size !== 3) return alert("別々の時刻を選んでね");
+      if (e.target.querySelector("#materials")) {
+        f.materials = [...e.target.querySelectorAll(".material")]
+          .map((row) => {
+            const [name, w] = row.querySelectorAll("input");
+            return { name: name.value.trim(), weight: Number(w.value) };
+          })
+          .filter((a) => a.name);
+        if (
+          f.materials.some((a) => !a.weight) ||
+          new Set(f.materials.map((a) => a.name)).size !== f.materials.length
+        )
+          return alert("材料名の重複と相対値を確認してね");
+      }
+      if (e.target.querySelector(".atTime")) {
+        f.times = [...e.target.querySelectorAll(".atTime")]
+          .map((el) => el.value)
+          .sort();
+        if (new Set(f.times).size !== 3) return alert("別々の時刻を選んでね");
+      }
       let fresh = !s;
       if (fresh)
         s = {
+          ...Object.fromEntries(parties.map(([k, , v]) => [k, v])),
+          school: "大学",
+          age: "20",
+          grade: "1年生",
+          major: "",
+          lesson: "自動",
+          unit: "自動",
+          living: "未設定",
+          parttime: "未設定",
+          team: "個人",
+          base: "10000",
+          tone: "off",
+          buzz: "off",
+          spread: "20",
+          materials: [],
+          times: defaultTimes.slice(),
           bal: +f.debt,
           day: D(t),
           log: [],
@@ -2593,7 +2825,7 @@ ${[
       Object.assign(s, f);
       s.options ??= [];
       s.contacts ??= [];
-      s.nextContact = nextContact(t);
+      if (fresh || f.times) s.nextContact = nextContact(t);
       ensurePeople();
       if (fresh) {
         interest(t);
@@ -2613,7 +2845,7 @@ ${[
         );
       }
       save();
-      go("home");
+      go(fresh ? "home" : "settings");
     }
     function log(x, t) {
       s.log.unshift([t, x, s.bal]);
@@ -3061,7 +3293,11 @@ ${[
           if (s.left) {
             s.reflection = {
               day: s.day,
-              text: draw("reflection", reflections, 3),
+              text: draw(
+                "reflection",
+                s.letters?.length ? s.letters.map((a) => a.body) : reflections,
+                3,
+              ),
             };
             let i = s.items.find(canSell);
             if (i && rand(3) === 0) {
@@ -4151,17 +4387,15 @@ ${[
         );
       if (s.reflection) return reflectionView();
       if (page === "contacts") return contactView();
-      if (page === "options") return optionSettings();
+      if (page === "options") return backSettings + optionSettings();
+      if (page === "plans") return backSettings + extras.plans();
       if (extras[page]) return extras[page]();
-      if (page === "settings")
-        return (
-          btn("お仕事のオプション", "go('options')") +
-          setup() +
-          btn("最初からやり直す", "reset()")
-        );
+      if (page === "settings") return settingsMenu();
+      if (page === "preferences") return preferences();
       if (page === "items")
         return (
           home +
+          backSettings +
           box(
             '<h2>大切なもの</h2><form onsubmit="add(event)"><input name="item" placeholder="架空の品名" maxlength="32" required><input name="value" type="number" min="2" max="10000000" placeholder="評価額（円）" required><label>先に手放すもの<select name="parent">' +
               parentList(s.items) +
@@ -4305,9 +4539,10 @@ ${[
           if (editing === prev) prev.focus({ preventScroll: true });
         }
       }
-      const team = app.querySelector("[name=team]");
-      if (team) {
-        const fields = team.form.elements;
+      const team = app.querySelector("[name=team]"),
+        school = app.querySelector("[name=school]");
+      if (school) {
+        const fields = school.form.elements;
         function schoolChange(event) {
           const high = fields.school.value === "高校";
           if (high && event) {
@@ -4320,12 +4555,14 @@ ${[
         fields.school.addEventListener("change", schoolChange);
         schoolChange();
         const example = () => {
-          let p = student(Object.fromEntries(new FormData(team.form)));
+          let p = student(Object.fromEntries(new FormData(school.form)));
           app.querySelector(".sample").textContent =
             "表示例　" + p.period(1) + " ／ " + p.period(2);
         };
-        team.form.addEventListener("change", example);
+        school.form.addEventListener("change", example);
         example();
+      }
+      if (team) {
         const toggle = () => {
           const el = app.querySelector(".deputy");
           el.hidden = team.value !== "組織" && s?.primary !== "deputy";
@@ -4436,9 +4673,14 @@ ${[
           ((s.reflection &&
             !s.job &&
             app.querySelector(".copy")?.textContent !== s.reflection.text) ||
-            (!["diary", "settings", "items", "plans", "options"].includes(
-              page,
-            ) &&
+            (![
+              "diary",
+              "preferences",
+              "settings",
+              "items",
+              "plans",
+              "options",
+            ].includes(page) &&
               !app.querySelector(".copy")))) ||
         (s?.bal &&
           !s.job &&
