@@ -2730,14 +2730,25 @@
               2,
             )
           ];
-        tell(
-          "「" +
-            item.x +
-            "」。" +
-            (item.lost
-              ? "もう手元にはないな。台帳にはまだ名前が残ってる。"
-              : "大事にしているらしいな。こっちの台帳には値段で載ってる。"),
+        const custom = itemText(
+          item,
+          item.lost
+            ? ["回想"]
+            : canSell(item)
+              ? ["命令", "提案", "警告"]
+              : ["警告"],
+          t,
         );
+        tell(
+          custom ||
+            "「" +
+              item.x +
+              "」。" +
+              (item.lost
+                ? "もう手元にはないな。台帳にはまだ名前が残ってる。"
+                : "大事にしているらしいな。こっちの台帳には値段で載ってる。"),
+        );
+        if (custom) s.mail[0].customLine = true;
       } else return false;
       s.mail[0].eventKind = type;
       return true;
@@ -3449,6 +3460,127 @@ ${[
       },
       wordHeader = ["分類", "標準文（変更しない）", "変更後（空欄で標準）"];
     const wordingSources = Object.values(wordingTabs).flat();
+    const sceneNames = {
+      大切なもの: ["説明", "命令", "提案", "警告", "処分済み", "回想"],
+      取引材料: ["命令", "申し出", "受け入れ", "拒否", "使用済み"],
+    };
+    function readScenes(data, state) {
+      const range =
+        data.valueRanges[
+          Object.keys(bookHeaders).length + Object.keys(wordingTabs).length
+        ];
+      if (!range) return null;
+      const [header, ...rows] = range.values || [];
+      if (
+        JSON.stringify(header) !==
+        JSON.stringify(["種類", "登録名", "場面", "性格（空欄は共通）", "文章"])
+      )
+        throw Error("言い回しの見出しを確認してください。");
+      const result = [];
+      rows.forEach((row, index) => {
+        const [type, name, scene, kind, body] = Array.from(
+          { length: 5 },
+          (_, i) => String(row[i] ?? "").trim(),
+        );
+        if (!body) return;
+        const fail = (field) => {
+          throw Error(
+            "言い回し " +
+              (index + 2) +
+              "行目の" +
+              field +
+              "を確認してください。",
+          );
+        };
+        if (
+          !Object.hasOwn(sceneNames, type) ||
+          !sceneNames[type].includes(scene)
+        )
+          fail("種類と場面");
+        if (kind && kind !== "共通" && !Object.hasOwn(voices, kind))
+          fail("性格");
+        const found =
+          type === "取引材料"
+            ? state.materials?.some((a) => a.name === name)
+            : state.items?.some((a) => a.x === name);
+        if (!found) fail("登録名");
+        if (body.length > 500) fail("文章（500文字以内）");
+        result.push({ type, name, scene, kind: kind || "共通", body });
+      });
+      return result;
+    }
+    function sceneText(type, name, scenes, agent, t, title = "") {
+      const rows =
+        s.scenes?.filter(
+          (r) => r.type === type && r.name === name && scenes.includes(r.scene),
+        ) || [];
+      if (!rows.length) return "";
+      const choices = scenes.flatMap((scene) => {
+        const candidates = rows.filter((r) => r.scene === scene);
+        const specific = candidates.filter(
+          (r) => r.kind === s.people[agent].kind,
+        );
+        return specific.length
+          ? specific
+          : candidates.filter((r) => r.kind === "共通");
+      });
+      if (!choices.length) return "";
+      // Stable while the same event is being redrawn, independent of the game RNG.
+      const hash = Array.from(name + scenes.join() + t).reduce(
+        (n, c) => (Math.imul(n, 31) + c.codePointAt(0)) >>> 0,
+        s.people[agent].seed,
+      );
+      const values = {
+        名称: name,
+        品名: name,
+        材料名: name,
+        担当者: staffName(agent),
+        副担当: staffName(agent === "lead" ? "deputy" : "lead"),
+        本名: s.borrower,
+        呼び名: alias(),
+        貸主: s.lender,
+        残高: yen(s.bal),
+      };
+      if (type === "大切なもの")
+        values.評価額 = yen(s.items.find((a) => a.x === name).n);
+      else values.取引内容 = title;
+      const index =
+        (Math.imul(hash ^ (hash >>> 16), 0x45d9f3b) >>> 0) % choices.length;
+      return fillReflection(choices[index].body, values);
+    }
+    function materialText(m, name, scene) {
+      return sceneText("取引材料", name, [scene], m.agent, m.t, m.deal.title);
+    }
+    function itemText(a, scenes, t) {
+      return sceneText("大切なもの", a.x, scenes, activeStaff(), t);
+    }
+    function scenePreview() {
+      const entries = (s.scenes || [])
+        .map(
+          (r) =>
+            "<p><b>" +
+            esc(r.name) +
+            " ・ " +
+            esc(r.scene) +
+            " ・ " +
+            esc(r.kind) +
+            "</b><br>" +
+            esc(r.body) +
+            "</p>",
+        )
+        .join("");
+      return (
+        "<details data-original><summary>言い回し ・ " +
+        (s.scenes?.length || 0) +
+        "件</summary><p>「言い回し」タブで種類と登録名、場面を選び、文章を入力してね。同じ場面の性格別の文が優先されます。</p>" +
+        entries +
+        "</details>"
+      );
+    }
+    function itemDescription(a) {
+      const text = itemText(a, ["説明"], s.day);
+      return text ? "<p data-original>" + esc(text) + "</p>" : "";
+    }
     function readWording(data) {
       const offset = Object.keys(bookHeaders).length;
       if (data.valueRanges.length === offset) return null;
@@ -3962,8 +4094,17 @@ ${[
               signal: AbortSignal.timeout(30000),
             },
           );
+        const oldQuery = q.toString();
+        q.append("ranges", "'言い回し'!A:E");
         let response = await getRanges(q);
         let data = await response.json();
+        if (
+          response.status === 400 &&
+          data.error?.message?.includes("言い回し")
+        ) {
+          response = await getRanges(oldQuery);
+          data = await response.json();
+        }
         if (
           response.status === 400 &&
           /Unable to parse range/i.test(data.error?.message || "")
@@ -4023,6 +4164,8 @@ ${[
         delete catalog["反省文"];
         const f = bookConfig(data, s || {});
         const book = { ...f, sheetId: id, catalog, letters };
+        const scenes = readScenes(data, { ...s, ...f });
+        if (scenes) book.scenes = scenes;
         const changes = readWording(data);
         if (changes) book.wording = changes;
         if (!s) {
@@ -4068,6 +4211,7 @@ ${[
         return (
           backSettings +
           sheetPanel() +
+          box(scenePreview()) +
           box(
             btn("現在の候補を保存", "exportCSV(false)") +
               '<select hidden id="csvGroup"><option value=""></option></select>' +
@@ -4485,6 +4629,7 @@ ${[
         d.open = true;
         const p = s.people[m.agent];
         const no = p.kind === "冷酷" || (!rand(6) && s.left > 0 && !d.named);
+        const command = !no && d.named && materialText(m, d.named, "命令");
         d.closed = no;
         tradeLine(
           m,
@@ -4495,13 +4640,14 @@ ${[
             : d.title +
                 "。" +
                 (d.named
-                  ? "「" + d.named + "」だけだ。"
+                  ? command || "「" + d.named + "」だけだ。"
                   : p.kind === "事務的"
                     ? "材料を一つ提示してください。"
                     : "何を出す？ 一つだけ選べ。"),
           "取引を申し込みます（" + d.title + "）",
           t,
         );
+        if (command) s.mail[0].customLine = true;
         save();
       }
       go("mail");
@@ -4518,16 +4664,23 @@ ${[
       const items = (s.materials || [])
         .map((a, k) => {
           const reason = usedMaterial(a.name, t)
-            ? "本日使用済み"
+            ? materialText(m, a.name, "使用済み") || "本日使用済み"
             : d.tried.includes(a.name)
               ? "提示済み"
               : d.named && d.named !== a.name
                 ? "指定外"
                 : "";
+          const proposal = !reason && materialText(m, a.name, "申し出");
           return reason
-            ? "<p>" + esc(a.name) + " ・ " + reason + "</p>"
+            ? "<p data-original>" + esc(a.name) + " ・ " + esc(reason) + "</p>"
             : btn(
-                "「" + esc(a.name) + "」を提示",
+                proposal
+                  ? "<span data-original>" +
+                      esc(a.name) +
+                      "<br>" +
+                      esc(proposal) +
+                      "</span>"
+                  : "「" + esc(a.name) + "」を提示",
                 "offer(" + i + "," + k + ")",
               );
         })
@@ -4567,7 +4720,8 @@ ${[
       const a = option
         ? { name: "追加：" + option.x, weight: 1 }
         : s.materials?.[k];
-      let own = "交渉を終えます",
+      let responseText = "",
+        own = "交渉を終えます",
         text = "条件はそのままだ。";
       d.closed = true;
       if (k !== -1) {
@@ -4580,7 +4734,9 @@ ${[
           d.closed = false;
           return;
         }
-        own = "「" + a.name + "」を提示します";
+        const proposal = !option && materialText(m, a.name, "申し出");
+        own = proposal || "「" + a.name + "」を提示します";
+        if (proposal) last.customText = true;
         d.tried.push(a.name);
         const hash = Array.from(a.name).reduce(
           (h, c) => (Math.imul(h, 31) + c.codePointAt(0)) >>> 0,
@@ -4608,13 +4764,15 @@ ${[
             p.kind === "無関心" ||
             !rand(3);
           d.difficulty += rand(21);
+          responseText = !option && materialText(m, a.name, "拒否");
           text =
-            (bored
-              ? "それはもう飽きた。"
-              : pick([
-                  "今日はそれはいらない。",
-                  "その条件じゃ話にならない。",
-                ])) +
+            (responseText ||
+              (bored
+                ? "それはもう飽きた。"
+                : pick([
+                    "今日はそれはいらない。",
+                    "その条件じゃ話にならない。",
+                  ]))) +
             (d.closed
               ? "交渉は終わりだ。"
               : "別のものなら、もう一度だけ聞く。");
@@ -4632,10 +4790,12 @@ ${[
           } else if (d.kind === "free") s.free = false;
           else if (d.kind === "half") delete s.half;
           else delete s.strictUntil;
-          text = "取引成立。" + d.title + "を適用した。";
+          responseText = !option && materialText(m, a.name, "受け入れ");
+          text = (responseText || "取引成立。") + d.title + "を適用した。";
         }
       }
       const line = tradeLine(m, text, null, t);
+      if (responseText) line.customLine = true;
       last.reply = own;
       last.choice = "trade";
       last.recalled = true;
@@ -5686,7 +5846,14 @@ ${[
             if (i && rand(3) === 0) {
               i.lost = true;
               pay(Math.floor(i.n / 2), "強制処分 " + i.x, at);
-              msg(i.x + "は半値で処分した。", at, false);
+              const custom = itemText(i, ["処分済み"], at);
+              msg(
+                custom || i.x + "は半値で処分した。",
+                at,
+                false,
+                custom ? senderFor(activeStaff()) : sender(),
+              );
+              if (custom) s.mail[0].customLine = true;
               if (!s.bal) {
                 s.job = null;
                 break;
@@ -6766,7 +6933,9 @@ ${[
             " ・ " +
             time(m.t) +
             '</small><div class="bubble">' +
-            esc(m.x) +
+            (m.customLine
+              ? "<span data-original>" + esc(m.x) + "</span>"
+              : esc(m.x)) +
             "</div>" +
             choices +
             btn("↪ 返信", "quoteMessage(" + i + ")", "quoteAction") +
@@ -6954,7 +7123,14 @@ ${[
         askConfirmation("一度手放すと戻りません。返済に充てますか？")
       ) {
         a.lost = true;
-        pay(a.n, "手放した品・" + a.x, now());
+        const t = now();
+        pay(a.n, "手放した品・" + a.x, t);
+        const custom = itemText(a, ["処分済み"], t);
+        if (custom) {
+          msg(custom, t, false, senderFor(activeStaff()), false);
+          s.mail[0].customLine = true;
+          s.mail[0].eventKind = "item";
+        }
         save();
         render();
       }
@@ -7022,6 +7198,7 @@ ${[
                     esc(a.x) +
                     "　" +
                     yen(a.n) +
+                    itemDescription(a) +
                     itemCondition(i) +
                     (a.lost
                       ? " ・喪失済み"
