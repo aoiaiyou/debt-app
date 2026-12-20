@@ -4,6 +4,9 @@
     name="viewport"
     content="width=device-width,initial-scale=1"
   /><title>りぺい♡</title>
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="icon" href="./icon-192.png" />
+  <meta name="theme-color" content="#ffdae8" />
   <style>
     * {
       box-sizing: border-box;
@@ -1519,8 +1522,8 @@
         "</svg>"
       );
     }
-    function shortcuts(t) {
-      const count =
+    function unreadCount(t) {
+      return (
         s.mail.filter((m) => m.t <= t && m.t > (s.seen || 0) && !m.read)
           .length +
         s.calls.reduce(
@@ -1530,7 +1533,11 @@
               ? k
               : 0),
           0,
-        );
+        )
+      );
+    }
+    function shortcuts(t) {
+      const count = unreadCount(t);
       return (
         '<div class="shortcuts">' +
         [
@@ -3101,6 +3108,7 @@ ${[
             (localStorage.getItem(pinKey) ? "設定済み" : "未設定"),
           "pinForm('set')",
         ) +
+        devicePanel() +
         ["プロフィール", "おしごとと返済", "連絡と記録"]
           .map(
             (title, i) =>
@@ -6762,6 +6770,7 @@ ${[
       );
       const editing = document.activeElement;
       app.innerHTML = view();
+      refreshNotices();
       for (const [k, data] of forms) {
         const form = app.querySelector('form[data-contact="' + k + '"]');
         if (form)
@@ -6899,6 +6908,86 @@ ${[
     let started = false,
       gateMode = "",
       gateEpoch = 0;
+    const notifyKey = key + "-notifications",
+      noticeTag = "repay-unread";
+    const worker =
+      "serviceWorker" in navigator
+        ? navigator.serviceWorker
+            .register("./sw.js")
+            .then(() => navigator.serviceWorker.ready)
+            .catch(() => null)
+        : null;
+    let lastNotice = "",
+      noticeQueue = Promise.resolve(),
+      noticeStatus = "";
+    function noticesOn() {
+      return (
+        localStorage.getItem(notifyKey) === "on" &&
+        window.Notification?.permission === "granted"
+      );
+    }
+    function devicePanel() {
+      return box(
+        "<h2>ホーム画面と通知</h2><small>Chromeの「︙」→「ホーム画面に追加」からインストールできます。Pixelでは通知ドットが付き、通知におてがみと不在着信の合計件数を表示します。本文や金額は表示しません。アプリ終了中の新着は次に開いたときに反映します。</small>" +
+          btn(
+            noticesOn() ? "未読通知をオフにする" : "未読通知をオンにする",
+            "toggleNotices()",
+          ) +
+          '<small id="noticeStatus" role="status">' +
+          esc(noticeStatus) +
+          "</small>",
+      );
+    }
+    async function toggleNotices() {
+      noticeStatus = "";
+      try {
+        if (noticesOn()) localStorage.removeItem(notifyKey);
+        else if (!worker || !window.Notification)
+          noticeStatus = "このブラウザでは通知を利用できません。";
+        else if ((await Notification.requestPermission()) !== "granted")
+          noticeStatus = "Chromeのサイト設定で通知を許可してください。";
+        else if (await worker) localStorage.setItem(notifyKey, "on");
+        else
+          noticeStatus =
+            "通知の準備ができませんでした。もう一度開いてください。";
+      } catch {
+        noticeStatus = "通知の権限を確認してください。";
+      }
+      refreshNotices(true);
+      if (page === "settings") render();
+    }
+    function refreshNotices(force = false) {
+      if (!worker || paused || !started) return;
+      const enabled = noticesOn();
+      if (!enabled && !lastNotice && !force) return;
+      const count = enabled && s?.bal ? unreadCount(now()) : 0;
+      const signature = enabled ? String(count) : "off";
+      if (!force && signature === lastNotice) return;
+      lastNotice = signature;
+      noticeQueue = noticeQueue
+        .then(async () => {
+          const reg = await worker;
+          if (!reg || signature !== lastNotice) return;
+          const current = await reg.getNotifications({ tag: noticeTag });
+          if (count && noticesOn()) {
+            if (!current.some((n) => n.data?.count === count))
+              await reg.showNotification("りぺい♡", {
+                body: "未読 " + count + "件",
+                icon: "./icon-192.png",
+                badge: "./icon-96.png",
+                tag: noticeTag,
+                data: { count },
+                silent: true,
+              });
+          } else current.forEach((n) => n.close());
+          if (count && noticesOn()) await navigator.setAppBadge?.(count);
+          else await navigator.clearAppBadge?.();
+        })
+        .catch(() => {
+          noticeStatus = "通知設定と権限を確認してください。";
+          if (ui("noticeStatus")) ui("noticeStatus").textContent = noticeStatus;
+        });
+    }
     function boot() {
       if (started) return;
       started = true;
@@ -7103,6 +7192,7 @@ ${[
         const line = app.querySelector(".cheerline");
         if (s && line) line.textContent = cheerLine(now());
       }
+      refreshNotices();
       if (!started || gateMode === "lock") return;
       if (paused || pending || app.inert) {
         if (ringing && (paused || !pending)) dismiss();
