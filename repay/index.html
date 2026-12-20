@@ -1651,7 +1651,7 @@
     async function disconnectCloud() {
       if (
         pending ||
-        !confirm(
+        !askConfirmation(
           "このブラウザの同期を解除しますか？ クラウドの保存は残り、端末には同期前のデータが表示されます。",
         )
       )
@@ -1683,7 +1683,7 @@
         if (!cfg)
           return statusText("Firebaseのウェブ設定コードを貼り付けてください。");
         if (
-          !confirm(
+          !askConfirmation(
             "接続先は " +
               cfg.projectId +
               " です。自分のプロジェクトであることを確認してください。",
@@ -1726,7 +1726,7 @@
               const question = s
                 ? "この端末のセーブをクラウドに移しますか？ 設定の名前・住所、つぶやき、履歴も含みます。"
                 : "クラウドは空です。新しく始めますか？ ほかの端末に続きがある場合はキャンセルし、そちらから先に移行してください。";
-              if (!confirm(user.email + "\n" + question)) {
+              if (!askConfirmation(user.email + "\n" + question)) {
                 await logout();
                 location.reload();
                 return;
@@ -1744,7 +1744,7 @@
             } else {
               if (
                 !auto &&
-                !confirm(
+                !askConfirmation(
                   user.email +
                     "\nクラウドの続きを開きますか？ この端末の元のセーブは別に残り、合算されません。",
                 )
@@ -1912,7 +1912,7 @@
       try {
         localStorage.setItem(key, JSON.stringify(s));
       } catch {
-        alert("保存できません。再読み込みすると変更が失われます。");
+        showAlert("保存できません。再読み込みすると変更が失われます。");
       }
     }
     function go(p) {
@@ -2149,7 +2149,7 @@
       e.preventDefault();
       let f = new FormData(e.target),
         body = f.get("body").trim();
-      if (!body) return alert("ひとこと書いてね");
+      if (!body) return showAlert("ひとこと書いてね");
       const mood = +f.get("mood");
       const extra = [
         [
@@ -2226,7 +2226,7 @@
               moods[mood][0] +
                 " <small>" +
                 stamp(t) +
-                '</small><p style="white-space:pre-wrap">' +
+                '</small><p style="white-space:pre-wrap" data-original>' +
                 esc(body) +
                 "</p><b>りぺい♡</b> " +
                 (comment || moods[mood][2]),
@@ -2576,7 +2576,8 @@
       const p = Object.fromEntries(new FormData(e.target));
       p.title = p.title.trim();
       p.end ||= p.begin;
-      if (!p.title || p.end < p.begin) return alert("行事名と期間を確認してね");
+      if (!p.title || p.end < p.begin)
+        return showAlert("行事名と期間を確認してね");
       if (
         (s.plans ??= []).some(
           (a, i) =>
@@ -2587,7 +2588,7 @@
             a.end === p.end,
         )
       )
-        return alert("登録済みの予定です");
+        return showAlert("登録済みの予定です");
       p.created = now();
       if (Number.isInteger(index)) {
         p.notified = s.plans[index].notified;
@@ -2598,7 +2599,7 @@
       go("plans");
     }
     function dropPlan(i) {
-      if (confirm("この予定を削除しますか？")) {
+      if (askConfirmation("この予定を削除しますか？")) {
         s.plans.splice(i, 1);
         save();
         render();
@@ -3408,6 +3409,199 @@ ${[
     );
     const bookHeaders = { ...sheetSchema, ...settingHeaders, ...listHeaders };
     let stagedBook = null;
+    // Only render translations. Persist source labels and never interpret sheet text as markup.
+    const wordingTabs = {
+        画面の言葉:
+          "Firebase設定|りぺい♡|がんばる女の子を全力応援！|このブラウザに保存|🔒 ロック|クラウドセーブ|再読み込み|端末をつなぐ|最初は続きがある端末で設定してください。初回だけ、自分の Firebase|のウェブ設定を貼り付けます。設定はこのブラウザに保存されます。|接続先を確認|Google でログイン|この端末の同期を解除|閉じる|端末内に保存|日本時間で進行します|応答|拒否|おてがみ・着信|定時連絡|大切なもの|わたしの歩み|返済通帳|お約束・借用書|ホームへ|保存データを読み込めません。|学校の予定|例：秋のキャンパス祭|日本時間で登録してね。予定を一緒に確認しようね♡|行事名|日付（開始日）|終了日（1日だけなら空欄）|行事の種類|選んでね|予定を登録|予定を編集|予定を削除|変更を保存|編集をやめる|月間レポート|予告|罰の通知|取引結果|担当交代|季節の便り|過去の返信|その後|出来事の記録|届いたおてがみから、特別な出来事だけを残しています。|まだ記録はありません。|行事名と期間を確認してね|登録済みの予定です|この予定を削除しますか？|利息 ＋|取引・罰金取消|年|月|の途中経過|のレポート|借入時から今日まで|月初・借入時|借入時|月末|現在|残高の変化|変化なし|増加|減少|返済額|利息|罰金|罰金の取消|お仕事の記録がある日|手放したもの|点|月ごとの振り返り|お約束|借用書|ふたりのお約束 ♡|借りた額|日利|理由|① 今日の利息は日付が変わるまでに返そう。|② おてがみは既読無視しないでね。|③ お仕事は60分以内に結果を報告しよう。|④ 失敗や未達で罰金や大切なものを失うかもしれないよ。|貸主（甲）|借主（乙）|住所|氏名|金銭借用証書|殿|金|円　也|借主（以下「乙」という。）は、本日、貸主（以下「甲」という。）より上記金員を確かに借り受けました。乙は、次の条項に従い弁済いたします。|第１条（借入事由）|第２条（利息）|利率は日利|％とし、借入当日は元金に対し、翌日以降は毎日午前零時（日本時間）の残高に対して計算する。１円未満の端数は切り上げる。|第３条（弁済期及び方法）|乙は当日分の利息を当日中に弁済する。報酬及び登録品の処分代金は、当日分の利息、その他の残債の順に充当し、返済通帳に記録する。|第４条（特約）|業務の失敗、報告の遅滞又は弁済額の不足が生じた場合、甲は所定の罰金の加算、報酬の減額又は登録品の処分を行うことがある。処分済みの品は返還しない。|以上、借用の証として本証書を差し入れます。|‹ せってい一覧|様式 第１号|申込日|借入申込書|資金の使途を記入|例　花咲 ひより|例　花星市さくら町１丁目２番３号|私は、下記の条件により金銭の借入れを申し込みます。|一　借入申込内容|借入希望額|円|利率（日利）|借入理由|二　申込人（債務者）|氏名（本名）|現住所|利息は借入当日から発生し、１円未満の端数は切り上げるものとします。|氏名・住所は記入例をご利用いただけます。個人情報の記入はお控えください。|上記の内容で申し込む|今いる場所|自宅|移動中|外出先|今していること|勉強|休憩|移動|用事|これからの予定|帰宅|食事|休む|日本時間 ・|次の連絡は|だよ♡|・ 遅れています|・ 受付中|候補を選んでね。自分の言葉も添えられるよ♡ 場所は「自宅」「学校」くらいで大丈夫だよ。|その他|補足（任意）|報告を送る|補足の文字数を確認してね|場所|予定|・ 未達|句読点も含め、同じ文章を入力してください。|送信する|文章が一致しません。最初から入力してください。|の反省文|前提|処分の条件|先に手放すもの|追加条件「|」を登録した。理由は|。今後の依頼に適用する。|」を有効にしますか？一度有効にすると元に戻せません。|本人の申し出|依頼に付いた分だけ報酬に加算されるよ♡|登録時は無効です。罰や担当者の判断でも有効になります。一度有効になると解除できません。|有効 ・|有効にする|前提が未達です|例　追加の資料作成|追加内容|前提になるオプション|登録する|別の名前を入力してね|」の有効化を提示|目印の色|目印の品|が目印。|依頼者の外見|実際の場所|その場の雰囲気|依頼者の様子|あなたの服装|相手|周囲の雰囲気|依頼主のこだわり|追加条件|確認しました|もう少し待ってください|すみません|次の予定を報告します|事情がありました|納得できません|お断りします|報告の期限を過ぎてしまいました|準備が足りませんでした|時間内に連絡できない事情がありました|予定外のことがありました|引用をやめる|返信先が見つかりません。|戻る|に送る|送る内容|送る内容を選んでね|自分の言葉で書く（任意）|自由入力|送信|着信拒否。|出られるのは分かった。|応答なし。|今日の残りを確認。|不在着信|りぺい♡　着信中|返信文（任意・候補を押すと送信）|↪ 返信|この月のレポートを見る|定時連絡を書く|送信済み|既読|応答・切断|がピン留め　｜　重要|が入力中|お仕事開始・失った予定|返済累計|利息・罰金（取消後）|日時・摘要|増減|残高|一度手放すと戻りません。返済に充てますか？|手放した品・|クラウドの進行を全端末でリセットしますか？ 元に戻せません。|これまでの記録をすべて消して最初から始めますか？|おめでとう|最初から|報告まで|時間切れで自動失敗。結果は変更できません。|品名（例　腕時計）|・喪失済み|」を手放した後に返済できます|手放して返済|依頼者の目印|実行する|残りの借金 ・ 日利|✉ 明日、お知らせがあります|午前0時におてがみへ|前回のお仕事|きょうのノルマ|！ 一歩ずついこう♡|達成！ がんばったね♡|次の成功報酬は0円|本日の報酬は半額|この時間のお仕事は終了しました|おしごとする　›|実行後は取り消せません。報告は60分以内に。|⚙ せってい|分|秒|表示例".split(
+            "|",
+          ),
+        応援と日常:
+          "1週間|最初の一週間、よくがんばったね！|30日|小さな一歩を重ねてきたきみに、花まるを贈るよ♡|100日|ひゃくにち記念！ 両手いっぱいの拍手をきみに♪|半年|季節がふたつ巡ったね。ここまでおつかれさま♡|周年|今日までのきみに、とびきり大きな花まる！|契約から|おめでとう！|お正月の晴れ着|バレンタインのハート|ひな祭りのおひなさま|七夕の星空|ハロウィンの魔法使い|クリスマスのサンタ|冬のニット帽|春の花飾り|夏の麦わら帽子|秋のベレー帽|と|朝のエプロン|昼のチア衣装|夕方のリボンコート|夜のパジャマ|今日のゴールに到着！ 花まるだよ♡|やったね！ 今日のぶんはクリア♡|今日のがんばりに拍手〜っ！|そろそろひと息。今日もおつかれさま♡|肩の力をぬいて、深呼吸しよっ♪|おやすみ前に、自分にもおつかれさま♡|おはよう！ 今日もいっしょにいこう♡|新しい一日、マイペースでいこう♪|今日のきみに、朝いちばんのエール！|がんばるきみの、いちばんの味方だよ♡|小さな一歩も、ちゃんと花まる！|きみのペースでいこう♪|うれしい|その笑顔に花まるをあげちゃう！|ほっとした|ほっとする時間って、なんだかいいね♡|かなしい|涙のぶんだけ、ハートを送るね♡|もやもや|もやもやも、ここにぺたっと貼っておこう！|つかれた|今日のあなたにも、おつかれさまの星ひとつ☆|ひとこと書いてね|今日の笑顔、星三つ！|うれしい日には紙吹雪だね♡|小さな祝杯をどうぞ♪|深呼吸にぴったりの空だね。|ほっとひと息のしるし♡|やわらかい雲をひとつどうぞ。|今日の涙に小さな傘を。|ここにそっと座ってるね。|言葉にならない日もあるよね。|雷雲にリボンをかけたよ。|今日はぷんぷんの日だね。|もやもや、受け取ったよ。|ふかふかの雲を贈るね。|まぶたも一日お疲れさま。|今日の分の花まるだよ。|その瞬間に金のリボンを結ぼう♡|うれしいページにしおりを挟んだよ。|花びらをもう一枚おまけ！|今日は拍手が似合う日だね。|きらきら一粒、ここに保存♡|笑顔の記念に小さなくす玉をどうぞ！|深呼吸にぴったりの雲だね。|お茶の湯気みたいにふわっとね。|ほっとした顔に花まる♡|今だけ時計もひと休み。|安心のしるしに白い羽を一枚。|そっと一息、いい音だね。|小さな雨宿りの場所を作ったよ。|今日は星がにじんで見えるね。|ハンカチにお花の刺繍をひとつ。|雨粒にも名前をつけてみよう。|ここに青い花を飾っておくね。|ぐるぐるをリボンにしちゃおう。|雲の形、今日はちょっと変だね。|ため息に風船をつけたよ。|もくもくの雲に顔を描こう。|まゆげにも休憩をあげようね。|心のお天気は変わりやすいね。|おつかれさまの小さな旗を振るね。|今日の一歩に銀の星をひとつ。|ふわふわの雲を一枚どうぞ。|まぶたにもお礼を言おうね。|眠そうなお月さまがいるよ。|おつかれさまのシール、貼っておくね。|つぶやき|いまの気持ちは？|同期中はクラウドにも保存。担当者には届きません。|つぶやく|以前のつぶやきも見る|はじめの一歩|ふたばの新人|こつこつ名人|きらきら常連|月のプリンセス|星空のクイーン|累計|日|あと|日で次の称号♡|最高ランク♡|ログインスタンプ|明日もスタンプを集めようね♡|さくらピンク|ミント|ラベンダー|はちみつ色|空色|コーラル|ライム|藤色|杏色|真珠色|青磁色|すみれ色|翡翠色|茜色|琥珀色|群青色|桃色|薄墨色|浅葱色|山吹色|葡萄色|若草色|珊瑚色|瑠璃色|✦ きょうの占い ✦|ラッキーカラー|ラッキーアイテム|小さな手鏡|白いマグカップ|星のしおり|リボン|花柄のポーチ|銀の鍵|ガラスのペン|水玉の傘|赤い手帳|月のブローチ|レモンの飴|風鈴|花の切手|木のボタン|万華鏡|紺の靴下|星形のクリップ|銀のスプーン|花の便箋|方眼ノート|猫のシール|真鍮の鈴|木の定規|青いビー玉|香り付きの消しゴム|紙飛行機|貝殻のボタン|スタンプカード|缶入り紅茶|シャープペンシル|格子柄のハンカチ|黄色い付箋|小さな封筒|クローバーの押し花|透明な傘|毛糸のコースター|色鉛筆|鳥のポストカード|刺繍入りの巾着|折り紙|日月火水木金土|達成|進行中|未達|返済カレンダー|‹ 前月|翌月 ›|その日の利息を返せたら達成。枠線は今日だよ。|今月に戻る|✦ 学校行事・試験の予定|✦ 学校行事・試験の登録|行事の準備|行事への参加|行事の昼休み|みんなとの交流|行事の片付け|行事後の休憩|試験前の復習|午前の試験|試験の合間|午後の試験|試験勉強|勉強の息抜き|受験の準備|試験の休憩|自己採点|試験の復習|資料の整理|課題の下書き|作業の合間|課題の見直し|課題の提出|提出後の休憩|発表の準備|自分の発表|発表の合間|ほかの発表|質問の時間|発表後の交流|実習の準備|午前の実習|実習の昼休み|午後の研修|実習の記録|研修の復習|文化祭の準備|展示の見学|文化祭の昼休み|文化祭の自由時間|文化祭での交流|文化祭の片付け|競技の準備|午前の競技|競技の合間|午後の応援|表彰の時間|大会後の休憩|出発の準備|現地見学|外での昼食|現地の自由時間|帰りの移動|帰宅後の休憩|目的地への移動|旅先の昼食|旅先の自由時間|周辺の散策|旅先の夕食|練習の準備|午前の練習|練習の合間|午後の活動|活動の片付け|仲間との交流|大会の受付|本番前の練習|出番前の休憩|大会の本番|結果発表|大会後の交流|面談の準備|進路の相談|面談の合間|個別面談|面談後の休憩|面接の準備|会社説明会|就活の合間|採用面接|面接の帰り道|面接の振り返り|式典の準備|式典への参加|式の後の昼食|記念撮影の時間|式典後の交流|みんなとの食事|休日の朝寝坊|趣味の時間|休日の昼食|午後の外出|休日の自由時間|休日の夕食|朝の支度|午前の用事|お昼休み|午後の予定|夕方の休憩|夜の自由時間|帰りの支度|旅先の朝|旅先の散策|帰り道の休憩|帰宅後の時間|最終日の準備|朝の身支度|最終日の夜|翌日の準備|平日|時〜|時|夜ふかし|睡眠|二度寝|朝ごはん|外出の支度|朝寝坊|買い物|友達との約束|おやつ|映画鑑賞|自由時間".split(
+            "|",
+          ),
+        担当者の言葉:
+          "黒瀬 律|回収課|38歳。組織の闇金部門で回収を仕切る元営業所長。短気で、言い訳を聞く前に話を遮る。腕時計を机に置き、報告時刻を分単位でノートに書く。|なら行動で示せ。次は数字で答えろ。|待つとは言ってないぞ。時計を見ろ！|謝罪はいい。結果だけ言え。|榊 透|管理課|32歳。組織の裏帳簿を預かる元経理。銀縁の眼鏡に紺のベスト。こちらの言葉を復唱してから、通帳の数字と照らし合わせる。|「確認しました」か。なら残額を言えるな？|「もう少し」じゃ記録できない。何分だ。|謝罪は記録に残らない。明細を見ろ。|あんた|長期休暇|長期休暇中の予定はどうなってる？|休日|今日は休みだな。予定は？|の後はどうする？|今日の|は何時までだ？|今日のバイトは入ってるのか？|寮にはもう戻ったのか？|今月の家賃は計算に入れたか？|実家にはもう帰ったのか？|の課題は終わったのか？|次の報告はいつだ？|契約見直し|まで罰金の加算期間中。|みんなの予定表には載ってない用事が一つあるな。|行事が終わったら、今日の明細も見ておけ。|記念写真に残らない時間も、帳簿には残る。|答案用紙と明細、今日は二枚だな。|試験の時間割は変わっても、こっちの締めは変わらない。|試験の結果は後日だろうが、こっちの採点は今日だ。|模試・資格試験|自己採点のついでに残高も計算してみろ。|合格発表まで利息が待つと思うか。|受験票の番号より、今日の不足額を覚えておけ。|課題・レポート提出|提出済みの印、こっちにも付くといいな。|提出期限を二つとも覚えてるか。|レポートは何枚書いても、明細は一行で済む。|発表・プレゼン|人前で話せるなら、今日の数字も説明できるな。|発表の最後に、もう一つ報告が残ってるぞ。|質疑応答か。俺の質問は一つだけだ。今日はいくらだ。|実習・研修|実習日誌に書かない分はこっちで記録しておく。|研修中でも日付は変わるからな。|実習の出欠とは別に、こっちの記録も付けてある。|文化祭・学園祭|出店の売り上げより気にする数字があるだろ。|祭りの片付けが済んでも、こっちの清算は残る。|祭りの音で通知が聞こえなかった、はなしだぞ。|体育祭・球技大会|得点板を見るついでに残高も見ておけ。|競技が終わっても今日はまだ終わらない。|応援の声はこっちの点数には入らないぞ。|校外学習・遠足|集合時間と締めの時間、両方覚えてるな。|帰りのバスで明細を確認しておけ。|しおりに載ってない予定もあるだろ。|旅行・合宿|荷物に入れなくても残高はついてくるぞ。|消灯前に明細を見る時間くらいあるだろ。|旅先でも日付の区切りは日本時間だ。|部活・サークル|練習後に確認する数字を忘れるな。|活動記録はそっちで付けろ。返済記録は俺が付ける。|仲間と解散したら、次は明細だ。|大会・コンクール|結果発表の前に今日の残りを見ておけ。|順位がどうでも、こちらの基準は同じだ。|本番が終わったら、もう一つ結果を聞かせてもらう。|面談・進路相談|先の話をする前に今日の数字も見ておけ。|面談で話さない分の記録はこっちにある。|進路の相談か。今月の見通しは立ってるのか。|就活・面接|面接で言った長所、こっちの記録にも出るといいな。|採用の返事より先に今日の締めが来るぞ。|履歴書に載らない記録もあるからな。|式典・入学・卒業|節目の日か。帳簿は昨日の続きだ。|式が終わったら明細を確認しておけ。|記念の日にも利息は一日分だ。|休校・長期休暇|学校が休みでも帳簿は休まない。|休みの日数だけ、明細にも行が増えるぞ。|時間割が白紙でも、今日の欄は空けておかない。|予定があるのは分かった。今日の分も覚えてるな。|手帳を開いたら、締めの時間も書いておけ。|用事が済んだら残高を見ておけ。|休暇|異動|昇進|に伴う担当変更　本日から|本日から|が受け持つ。|契約条件変更　本日から|まで、罰金を通常より重くする。|（会社決定）|駅前のイルミネーションも消えた。明細の赤い数字はまだ光ってる。|年末の大掃除でも、帳簿の行は消えない。|冬の朝は静かだな。着信音だけよく響く。|桜の写真が並ぶ頃だな。こっちの記録は数字ばかりだ。|新しい手帳の最初のページにも、前の残高が続く。|春の集合写真を撮る頃だな。去年のことにできないものもある。|花火の音で聞こえなかったか。着信履歴は残る。|夕立が通り過ぎても、締めの時刻は動かない。|祭りの灯りが消えても、明細は開ける。|文化祭の看板が外されても、こっちの記録は残る。|もう日が短いな。時計はいつも通りだ。|落ち葉みたいに、明細も一枚ずつ積もっていく。|あれから時計が何周したか、覚えてるか？|何を確認したか、今も言えるか？|その一言も記録に残してある。|の返信、「|もう手元にはないな。台帳にはまだ名前が残ってる。|大事にしているらしいな。こっちの台帳には値段で載ってる。|以上を引継書に転記しました。|ちゃんと覚えておくね。前の担当にもそう伝えたよ。|記録は引き継いだ。説明は要らない。|この一行、前任と二度照合した。|ずいぶん丁寧な申し送りだな。|今日はこの欄が目に留まった。|確認済み。|次の報告はここからだ。|引継書より「|月のレポートが届きました♡ お仕事の記録|日、返済|、月末残高|。詳しくは「わたしの歩み」へ。|明日、お知らせがあります。|明日付の通知を一件預かっています。|次の通知は日付が変わってから開示します。|明日の欄に印を付けておきました。|冷酷|特別提案・|罰金の減額|罰金の免除|半額の解除|次回の無報酬を解除|罰金の割増を撤回|の件、|」を出すなら話を聞く。|そっちから条件を出せ。|交渉は通知日の23:59まで（日本時間）|交渉を続ける|取引を申し込む|取引は受けない。|今は返済に集中しろ。取引はなしだ。|」だけだ。|事務的|材料を一つ提示してください。|何を出す？ 一つだけ選べ。|取引を申し込みます（|本日使用済み|提示済み|指定外|」を提示|成立すると材料は本日分を消費し、オプションは永久に有効になります。|せっていで取引材料を登録してください。|交渉を終える|取引が成立すると「|」を解除できません。提示しますか？|追加：|交渉を終えます|条件はそのままだ。|」を提示します|無関心|それはもう飽きた。|今日はそれはいらない。|その条件じゃ話にならない。|交渉は終わりだ。|別のものなら、もう一度だけ聞く。|取引成立|取引・罰金取消 −|取引成立。|を適用した。|定時連絡。今いる場所、何をしているか、この後の予定を報告すること。|定時連絡の時間だ。三項目、順番に埋めろ。|定時連絡。現在地と状況、それから次の予定だ。|定時連絡を受け付ける。報告欄を確認しろ。|定時連絡の記入を。予定は次の一件でいい。|報告時刻だ。定時連絡を忘れるな。|定時連絡。場所、現在、予定。抜けのないように。|定時連絡の欄を開けた。今の時点で答えろ。|定時連絡。予定に変更があれば書いておけ。|今回の定時連絡だ。三つとも確認する。|次は補足も書くこと。|次は補足を20文字以上書くこと。|の連絡が一時間遅れている。|時間を守れ。|担当・|本日の金額は確認済みですか？|今日の分、いくらか確認したか？|本日は外出のため簡潔にお願いします。|電車が止まってる。|朝から予定が全部ずれた。|こっちも今、電話で起こされた。|読んだ|おい。返事は？|聞いてるのか。|おい。|まず返事だ。|こっちは待ってる。|一言でいい。答えろ。|今の件、どうなった？|返事の欄、まだ空いてるぞ。|そっちの番だ。|話は終わってない。|今の連絡、届いてるか？|折り返しはいい。ここに書け。|確認したか。|一度で済ませてくれ。|文字で残せ。|見落とすなよ。|先に報告を出せ。|……まだか。|失敗|時間切れ|定時連絡の遅れ|返信内容|既読後の未返信|罰金・|の罰金|を加算した。|評価|明細を見ろ。|原因を今すぐ報告しろ。|無言|これで確定だ。|理由だけ述べろ。|思ったより残ったかな？|今度はどんな事情があったのかな？|都合|今日はここまで。|気が変わる前に説明して。|経費|精算を完了しました。|記録のため、原因をお知らせください。|次はもっと頑張ろうね。|何がいけなかったか、自分で言えるよね？|明細の控えは残した。|記録と照らし合わせる。何があった？|以上。|理由は？|事務手数料|交通費|連絡調整費|備品使用料|臨時登録料|手配料|記録保管料|受付代行料|管理費|伝票作成料|段取りの不備|報告の簡潔さ|確認不足|締め日の都合|担当者の判断|担当枠の変更|次回無報酬の罰|半額の罰|全額没収|満額|％減|追加分込み|成功|基本額|で|％減。|を適用。|今回の報酬は|どこでつまずいた？ 要点だけ言え。|説明がまだだぞ。何があった？|一時間あった。報告はどうした？|経緯を一行で。|原因は何だ。|未報告の理由は。|今度は何のせいにするのかな？|報告欄だけは立派に埋められるよね？|時計の見方から確認する？|やっぱり気になる。何があった？|今だけ聞く。理由は？|待ってたんだけど。何してたの？|経緯の記入をお願いします。|原因の欄が空白です。ご回答ください。|期限内に報告できなかった理由をお知らせください。|振り返りも大事だよね。何があったの？|同じ失敗をしないために、原因を教えてね。|約束の時間、どうして守れなかったのかな？|報告欄が一つ空いてる。理由は？|経緯も残す。どこで予定が狂った？|開始時刻は控えてある。報告がなかった理由は？|原因は。|何があった。|連絡は？|時間切れ（無断放置）|・報酬0円|・報酬0円。|処理を完了しました。|記録した。|罰|次の成功報酬はゼロだ。|の報酬は全部半額だ。|強制処分|は半値で処分した。|担当者の指定|休暇を終えた。|あと30分だ。|帳簿を締めるぞ。|今のままなら未達だ。|今日の欄に空きがある。|そろそろ集計に入る。|残額を読み上げようか？|日付の確認は済んだか。|締め前の照合だ。|まだ達成の印は押せない。|あと三十分で数字が確定する。|今日の記録を閉じる時間が近い。|夜の集計に名前が残ってるぞ。|今日の欄を見ろ。|もう23時半だ。|残り時間は見てるか？|夜の確認だ。|日付が変わるぞ。|残り|だ。|読んだよな。無視するな！|既読から一時間だ。返事は？|開くだけで済むと思ったか。|返答欄が空いてるぞ。|何か言うことはないのか。|読んだ時刻は残ってる。|確認して終わりじゃないぞ。|一通、返し忘れてないか。|さっきの件はどうした？|返事がない。もう一度見ろ。|既読だけでは処理できない。|返答を待っている。|返事は一度で済ませろ。|用件だけ聞く。|ずいぶん余裕があるね。|今なら聞く。|記録の照合です。|あなたのために確認してるんだよ。|前の分も全部見てる。|手短に。|了解。|無理。|それで？|次は。|偽善的|嫌味|本日の残り|本日分　入金確認済み|気分屋|理由を受け付けました。精算済みの結果は変わりません。|理由は聞いた。結果はそのままだ。|前と同じだな。|その返事は前にも聞いた。|またか。|前回の「|」と今回の「|」。両方残しておく。".split(
+            "|",
+          ),
+        設定と案内:
+          "このブラウザの同期を解除しますか？ クラウドの保存は残り、端末には同期前のデータが表示されます。|アクセスできません。初回設定と同じGoogleアカウントとルールを確認してください。|Firebase の承認済みドメインを確認してください。|ポップアップを許可して再試行してください。|保存容量の上限に達しました。|接続できません。通信とアカウントを確認してください。|Firebaseのウェブ設定コードを貼り付けてください。|接続先は|です。自分のプロジェクトであることを確認してください。|Googleログインを準備中…|クラウドの保存を確認中…|この端末のセーブをクラウドに移しますか？ 設定の名前・住所、つぶやき、履歴も含みます。|クラウドは空です。新しく始めますか？ ほかの端末に続きがある場合はキャンセルし、そちらから先に移行してください。|クラウドの続きを開きますか？ この端末の元のセーブは別に残り、合算されません。|同期設定|設定・つぶやき・履歴も同期されます。|☁ 同期済み|通信を確認中… 接続が戻るまで操作を停止します|保存データを確認できません。再接続してください。|接続先|保存中… 閉じずにお待ちください|別の端末が先に保存しました。再読込で最新の状態に戻ります。|保存結果を再読込で確認してください。|保存できません。再読み込みすると変更が失われます。|借主の名前|花咲 ひより|借主の住所|花咲市さくら町1丁目2番3号|貸主の名前|星野 つばき|貸主の住所|星空市月見町4丁目5番6号|大学|専門学校|高校|中学校|自動|授業|講義|時間目|限|1年生|の|わたしの学生プロフィール|学校名は記入しなくて大丈夫だよ。|学校|短大|年齢（歳）|学年|年生|例：デザイン|専攻（任意）|授業の呼び方|実習|演習|時限の呼び方|時限|コマ目|暮らし|未設定|一人暮らし|実家暮らし|寮生活|アルバイト|あり|なし|担当者と呼び名|借用書の名前とは別に設定できます。敬称も含めて入力してね。|あなたへの呼び名|主担当の名前|副担当の名前|担当者プロフィール|反社会的勢力が運営する闇金の回収担当。借主は学生。|歳|組織|現担当・|借用書の記入欄|借主と貸主の情報を記入してね。|氏名・住所は借用書にそのまま載るよ。|件|未登録|わたしのこと|学校生活|行事|ご契約|担当者|おしごと|・ 追加|取引材料|ご連絡|反省文|標準の文面|シート・候補の管理|設定と候補を更新|スプレッドシート・CSV|データ管理|同期中|端末に保存|せってい|🔐 画面ロック ・|設定済み|プロフィール|おしごとと返済|連絡と記録|借金の理由|知人の借金を肩代わり|保存する|名前（借用書の借主と共通）|呼び名は「担当者」から変更できるよ。|開始|終了|学校行事の登録・編集|借入額|管理体制|個人|基本報酬（円）|お仕事のオプション|着信|の振動|音|オフ|オン|CSVで管理|バックアップを保存|設定やおてがみを含む記録をファイルに保存します。共有せず大切に保管してね。|最初からやり直す|ブレザー制服|セーラー制服|カフェの制服|うさぎの着ぐるみ|駅員風の制服|レトロなワンピース|デニムの上下|スポーツウェア|図書係の装い|マーチング衣装|パーカーとチノパン|探偵風コート|連絡|了承|延期|異議・謝罪|追加質問|朝|昼|夜|深夜|分類|候補・タイトル|詳細・本文|場所A|雰囲気A|場所B|雰囲気B|標準|待ち合わせ・日中|待ち合わせ・夜間|時間帯・|減額・|服装名|詳細|タイトル|本文|時間帯|待ち合わせ場所|色|品物|外見|しぐさ|周囲の様子|性格|場面|種類|名前|大学 短大 専門学校 高校 中学校|1年生 2年生 3年生 4年生 5年生 6年生|年齢|専攻|自動 講義 授業 実習 演習|自動 限 時限 時間目 コマ目|未設定 一人暮らし 実家暮らし 寮生活|未設定 あり なし|休暇開始|休暇終了|呼び名|個人 組織|担当Aの名前|担当Aの性格|事務的 偽善的 冷酷 執念深い 嫌味 気分屋 無関心 高圧的|担当Bの名前|担当Bの性格|初期借入額（円）|日利（％）|好みの変動幅（±％）|時間帯の開始時刻|定時連絡1|定時連絡2|定時連絡3|着信音|オン オフ|着信の振動|品名|評価額（円）|先に手放す品名|材料名|相対値|追加報酬（円）|前提の名前|開始日|終了日（任意）|項目|設定値（空欄は現状維持）|入力ガイド|入力内容|を確認してください。|の整数|見出し|行目|名前の空欄・重複|項目名|文字以内の値|YYYY-MM-DD形式の日付|時刻|0時から昇順の12枠|選択肢|既存の同名項目|名前の長さ|削除|期間と種類|確定済みの前提|前提の循環|基本設定|学校・年齢・学年|休暇の開始・終了|定時連絡の重複|契約設定|お仕事設定|連絡設定|（主担当）|オプション|シートを開いて編集|編集後は「シートから更新」を押してね。|シートの管理|Google スプレッドシート|同期設定からGoogleにログインすると、候補をまとめて読み込めます。|候補一覧のURL|設定と候補、表示文言を反映します。全候補が置き換わるので、必要なら先にCSVを保存してね。連携中の編集はシートから。設定値の空欄は今のまま、一覧は同名を更新・新しい名前を追加します。行を消しても登録は残ります。取引材料と学校行事を消す場合は、名前を残してB列に「削除」と入力してね。初期借入額は新規申込時のみ使います。|シートから更新|接続して読み込む|設定と候補を残して連携解除|編集後は更新を押してね。Googleの読み取り許可が必要です。|の見出しを確認してください。|待ち合わせ|時間帯別連絡|メッセージ|減額理由|の候補を1件以上残してください。|Google スプレッドシートのURLを確認してください。|Googleの許可を確認中…|Googleの読み取りを許可してください。|候補を確認中…|Google Sheets APIを有効にする|→ 数分後に再試行してください。|タブの名前を確認してください。|シートのURLとログイン中のアカウント、読み取り許可を確認してください。|画面が変わりました。再度お試しください。|候補を減らしてください。|設定を読み込みました。申込書をご確認ください。|保存容量が足りません。候補を減らしてください。|件を読み込みました。|Googleの許可を確認できませんでした。|現在の候補を保存|候補の管理|編集する分類を選んで、CSVを保存してね。|すべて|全分類|標準の候補を保存|選んだ分類を標準に戻す|編集のしかた|1行目と分類名を残し、1行に1候補ずつ記入します。服装は名前と詳細、反省文はタイトルと本文。待ち合わせは目印になる場所と、その近くの場所・雰囲気を2組。ほかは候補欄だけを使います。|UTF-8のCSVで保存してください。ファイルにない分類と、すでに決まった内容は変わりません。|候補のCSV|CSVを読み込む|反映方法|追加（重複は除く）|入れ替え（ファイル内の分類のみ）|件 ／ 標準|引用符の位置を確認してください。|標準CSVの見出しと、1件以上の候補が必要です。|行目付近|分類名を確認してください。|待ち合わせの詳細・本文欄は空欄です。|列が多すぎます。|服装|未入力の欄があります。|文字数か文字の種類を確認してください。|ファイルは750KB以内にしてください。|UTF-8のCSVを選んでください。|件 →|この内容で反映|戻したい分類を一つ選んでね|を標準に戻しますか？|保存容量に余裕がありません。候補を減らしてください。|保存できません。変更は反映されていません。|候補を更新しました。|登録すると、自分の文面だけが使われます。タイトルは管理用です。|タイトル（任意）|文面を登録|取消|編集|空欄や同じ本文は登録できません|この文面を削除しますか？|取引材料の設定|成立した材料は翌日0時（日本時間）に戻ります。相対値は材料同士を比べる目安です。|好みで変わる最大幅（±％）|＋ 材料を追加|定時連絡の時間|毎日3回、日本時間でお知らせするよ♡ 1時間以内に報告してね。|第|回|空白だけでは登録できません。|休暇の日付を確認してね|材料名の重複と相対値を確認してね|別々の時刻を選んでね|ホーム画面と通知|ホーム画面への追加方法を開く|Pixelでは通知ドットが付き、通知におてがみと不在着信の合計件数を表示します。本文や金額は表示しません。アプリ終了中の新着は次に開いたときに反映します。|未読通知をオフにする|未読通知をオンにする|このブラウザでは通知を利用できません。|Chromeのサイト設定で通知を許可してください。|通知の準備ができませんでした。もう一度開いてください。|通知の権限を確認してください。|未読|通知設定と権限を確認してください。|おかえりなさい|番号の変更|画面ロックの設定|画面ロックの解除|4桁の番号|現在の番号|新しい番号（数字4桁）|もう一度入力|ロックを開く|保存してロック|ロックを解除|このブラウザで起動時と画面を離れたときにロックします。データの暗号化や番号の復旧はできません。|ロックを解除する|キャンセル|少し待ってからもう一度入力してね。|番号が違います。|30秒待ってね。|新しい番号が一致しません。|番号を確認できません。ブラウザの保存設定をご確認ください。|C列の変更後だけ入力してね。空欄で標準に戻ります。|表示文言を読み込みました。|表示文言のタブがないため、現在の文言を維持しました。".split(
+            "|",
+          ),
+      },
+      wordHeader = ["分類", "標準文（変更しない）", "変更後（空欄で標準）"];
+    const wordingSources = Object.values(wordingTabs).flat();
+    function readWording(data) {
+      const offset = Object.keys(bookHeaders).length;
+      if (data.valueRanges.length === offset) return null;
+      const changes = {};
+      Object.entries(wordingTabs).forEach(([tab, keys], i) => {
+        const [header, ...rows] = data.valueRanges[offset + i]?.values || [];
+        if (JSON.stringify(header) !== JSON.stringify(wordHeader))
+          throw Error(tab + "の見出しを確認してください。");
+        const remaining = new Set(keys);
+        rows.forEach(([group, original, custom], n) => {
+          if (!group && !original && !custom) return;
+          if (!remaining.delete(original))
+            throw Error(
+              tab + " " + (n + 2) + "行目の標準文が変更または重複しています。",
+            );
+          const text = String(custom ?? "").trim();
+          if (text.length > 1000 || text.includes("\0"))
+            throw Error(
+              tab + " " + (n + 2) + "行目は1000文字以内にしてください。",
+            );
+          if (text && text !== original) changes[original] = text;
+        });
+        if (remaining.size)
+          throw Error(tab + "の標準文が不足しています。" + [...remaining][0]);
+      });
+      return changes;
+    }
+    function wording() {
+      return s?.wording ?? (!s ? stagedBook?.book?.wording : null);
+    }
+    const changedSets = new WeakMap();
+    function hasReplacements(words) {
+      if (!changedSets.has(words))
+        changedSets.set(words, Object.keys(words).length > 0);
+      return changedSets.get(words);
+    }
+    let expression;
+    function displayText(source) {
+      const words = wording();
+      if (!words || !hasReplacements(words)) return source;
+      const trimmed = source.trim();
+      if (!trimmed) return source;
+      if (
+        s &&
+        [
+          s.borrower,
+          s.borrowAddr,
+          s.lender,
+          s.lendAddr,
+          s.why,
+          s.lead,
+          s.deputy,
+          s.nickname,
+          s.major,
+        ].includes(trimmed)
+      )
+        return source;
+      if (Object.hasOwn(words, trimmed))
+        return source.replace(trimmed, () => words[trimmed]);
+      if (!/[ぁ-んァ-ン一-龥]/.test(trimmed)) return source;
+      // Match the longest complete phrase before short labels embedded in it.
+      expression ??= new RegExp(
+        wordingSources
+          .filter((k) => k.length > 1)
+          .sort((a, b) => b.length - a.length)
+          .map((k) => k.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
+          .join("|"),
+        "gu",
+      );
+      return source.replace(expression, (x, i) => {
+        if (!Object.hasOwn(words, x)) return x;
+        if (
+          s &&
+          [
+            s.nickname,
+            s.borrower,
+            s.lender,
+            s.lead,
+            s.deputy,
+            s.major,
+            s.why,
+          ].some((name) => {
+            if (!name || !name.includes(x)) return false;
+            const pos = source.lastIndexOf(name, i);
+            return pos >= 0 && i < pos + name.length;
+          })
+        )
+          return x;
+        return words[x];
+      });
+    }
+    const displayed = new WeakMap();
+    function translateNode(node, attr) {
+      const value = attr ? node.getAttribute(attr) : node.data;
+      if (value == null) return;
+      let history = displayed.get(node);
+      if (!history) displayed.set(node, (history = new Map()));
+      const prev = history.get(attr);
+      const original = prev?.value === value ? prev.original : value;
+      const next = displayText(original);
+      if (next === value) return;
+      history.set(attr, { original, value: next });
+      if (attr) node.setAttribute(attr, next);
+      else {
+        const parent = node.parentElement;
+        if (parent?.tagName === "OPTION" && !parent.hasAttribute("value"))
+          parent.value = parent.value;
+        node.data = next;
+      }
+    }
+    function translateTree(root) {
+      if (!wording() && !translatedOnce) return;
+      if (root.nodeType === 1) {
+        if (root.matches("input,textarea,svg,button"))
+          for (const attr of ["placeholder", "aria-label"])
+            translateNode(root, attr);
+        for (const el of root.querySelectorAll("[placeholder],[aria-label]"))
+          for (const attr of ["placeholder", "aria-label"])
+            translateNode(el, attr);
+      }
+      const visit = (n) => {
+        if (
+          n.parentElement &&
+          !n.parentElement.closest(
+            "script,style,textarea,.copy,[data-original]",
+          )
+        )
+          translateNode(n, "");
+      };
+      if (root.nodeType === 3) visit(root);
+      else {
+        const iter = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+        while (iter.nextNode()) visit(iter.currentNode);
+      }
+    }
+    let lastWords,
+      translatedOnce = false;
+    function refreshWords() {
+      const next = wording();
+      if (next === lastWords) return;
+      lastWords = next;
+      if (!translatedOnce && (!next || !Object.keys(next).length)) return;
+      translatedOnce = true;
+      translateTree(document.body);
+      translateTree(document.querySelector("title"));
+    }
+    const wordObserver = new MutationObserver((records) => {
+      refreshWords();
+      if (!wording() || !hasReplacements(wording())) return;
+      for (const record of records) {
+        if (record.type === "characterData") {
+          if (record.target.isConnected) translateTree(record.target);
+        } else
+          for (const node of record.addedNodes)
+            if (node.isConnected) translateTree(node);
+      }
+    });
+    wordObserver.observe(document.body, {
+      childList: true,
+      subtree: true,
+      characterData: true,
+    });
+    function showAlert(text) {
+      window.alert(displayText(text));
+    }
+    function askConfirmation(text) {
+      const translated = displayText(text);
+      return window.confirm(
+        translated === text ? text : translated + "\n\n" + text,
+      );
+    }
+
     function bookConfig(data, current) {
       const f = {},
         prepared = {},
@@ -3635,7 +3829,7 @@ ${[
               ? "https://docs.google.com/spreadsheets/d/" + s.sheetId + "/edit"
               : "",
           ) +
-          '"></label><p>20タブの設定と候補を反映します。全候補が置き換わるので、必要なら先にCSVを保存してね。連携中の編集はシートから。設定値の空欄は今のまま、一覧は同名を更新・新しい名前を追加します。行を消しても登録は残ります。取引材料と学校行事を消す場合は、名前を残してB列に「削除」と入力してね。初期借入額は新規申込時のみ使います。</p>' +
+          '"></label><p>設定と候補、表示文言を反映します。全候補が置き換わるので、必要なら先にCSVを保存してね。連携中の編集はシートから。設定値の空欄は今のまま、一覧は同名を更新・新しい名前を追加します。行を消しても登録は残ります。取引材料と学校行事を消す場合は、名前を残してB列に「削除」と入力してね。初期借入額は新規申込時のみ使います。</p><details><summary>画面の言葉を変えるには</summary><p>「画面の言葉」「応援と日常」「担当者の言葉」「設定と案内」のピンクのC列に入力してね。同じ標準文はまとめて変わります。名前・金額などは自動で付きます。</p><small>C列の変更後だけ入力してね。空欄で標準に戻ります。</small></details>' +
           btn(
             s?.sheetId ? "シートから更新" : "接続して読み込む",
             "loadSheet()",
@@ -3727,17 +3921,51 @@ ${[
             "ranges",
             "'" + tab + "'!A:" + String.fromCharCode(64 + h.length),
           );
-        const response = await fetch(
-          "https://sheets.googleapis.com/v4/spreadsheets/" +
-            id +
-            "/values:batchGet?" +
-            q,
-          {
-            headers: { Authorization: "Bearer " + token },
-            signal: AbortSignal.timeout(30000),
-          },
-        );
-        const data = await response.json();
+        const baseQuery = q.toString();
+        for (const tab of Object.keys(wordingTabs))
+          q.append("ranges", "'" + tab + "'!A:C");
+        const getRanges = (query) =>
+          fetch(
+            "https://sheets.googleapis.com/v4/spreadsheets/" +
+              id +
+              "/values:batchGet?" +
+              query,
+            {
+              headers: { Authorization: "Bearer " + token },
+              signal: AbortSignal.timeout(30000),
+            },
+          );
+        let response = await getRanges(q);
+        let data = await response.json();
+        if (
+          response.status === 400 &&
+          /Unable to parse range/i.test(data.error?.message || "")
+        ) {
+          const missing = Object.keys(wordingTabs).find((tab) =>
+            data.error.message.includes(tab),
+          );
+          if (missing) {
+            const metadata = await fetch(
+              "https://sheets.googleapis.com/v4/spreadsheets/" +
+                id +
+                "?fields=sheets.properties.title",
+              {
+                headers: { Authorization: "Bearer " + token },
+                signal: AbortSignal.timeout(30000),
+              },
+            );
+            const available = (await metadata.json()).sheets;
+            if (
+              available &&
+              !available.some((a) =>
+                Object.hasOwn(wordingTabs, a.properties.title),
+              )
+            ) {
+              response = await getRanges(baseQuery);
+              data = await response.json();
+            } else throw Error(missing + "のタブ名を確認してください。");
+          }
+        }
         if (!response.ok) {
           if (
             data.error?.details?.some((x) => x.reason === "SERVICE_DISABLED")
@@ -3750,7 +3978,7 @@ ${[
           }
           throw Error(
             response.status === 400
-              ? "20タブの名前を確認してください。"
+              ? "タブの名前を確認してください。"
               : "シートのURLとログイン中のアカウント、読み取り許可を確認してください。",
           );
         }
@@ -3768,6 +3996,8 @@ ${[
         delete catalog["反省文"];
         const f = bookConfig(data, s || {});
         const book = { ...f, sheetId: id, catalog, letters };
+        const changes = readWording(data);
+        if (changes) book.wording = changes;
         if (!s) {
           if (new Blob([JSON.stringify(book)]).size > 900000)
             throw Error("候補を減らしてください。");
@@ -3793,7 +4023,10 @@ ${[
         render();
         ui("sheetStatus").textContent =
           [...groups.values()].reduce((n, v) => n + v.length, 0) +
-          "件を読み込みました。";
+          "件を読み込みました。" +
+          (changes
+            ? "表示文言を読み込みました。"
+            : "表示文言のタブがないため、現在の文言を維持しました。");
       } catch (e) {
         status.textContent = e.code
           ? "Googleの許可を確認できませんでした。"
@@ -4011,8 +4244,9 @@ ${[
     }
     function restoreGroup() {
       const k = ui("csvGroup").value;
-      if (!k) return alert("戻したい分類を一つ選んでね");
-      if (confirm(k + "を標準に戻しますか？")) commitCSV(new Map([[k, null]]));
+      if (!k) return showAlert("戻したい分類を一つ選んでね");
+      if (askConfirmation(k + "を標準に戻しますか？"))
+        commitCSV(new Map([[k, null]]));
     }
     function commitCSV(groups) {
       if (!groups || paused || pending) return;
@@ -4028,12 +4262,14 @@ ${[
         new Blob([JSON.stringify(next)]).size > 950000 &&
         JSON.stringify(next).length >= JSON.stringify(s).length
       )
-        return alert("保存容量に余裕がありません。候補を減らしてください。");
+        return showAlert(
+          "保存容量に余裕がありません。候補を減らしてください。",
+        );
       if (!cloud) {
         try {
           localStorage.setItem(key, JSON.stringify(next));
         } catch {
-          return alert("保存できません。変更は反映されていません。");
+          return showAlert("保存できません。変更は反映されていません。");
         }
       }
       s = next;
@@ -4091,13 +4327,13 @@ ${[
         title = f.get("title").trim();
       const rows = (s.letters ??= []);
       if (!body || rows.some((x, k) => k !== i && x.body === body))
-        return alert("空欄や同じ本文は登録できません");
+        return showAlert("空欄や同じ本文は登録できません");
       rows[i < 0 ? rows.length : i] = { body, title };
       save();
       render();
     }
     function deleteLetter(i) {
-      if (confirm("この文面を削除しますか？")) {
+      if (askConfirmation("この文面を削除しますか？")) {
         s.letters.splice(i, 1);
         save();
         render();
@@ -4293,7 +4529,7 @@ ${[
         option &&
         (!availableOption(option) ||
           d.named ||
-          !confirm(
+          !askConfirmation(
             "取引が成立すると「" +
               option.x +
               "」を解除できません。提示しますか？",
@@ -4527,7 +4763,7 @@ ${[
         Array.from(extra.replace(/\s/g, "")).length <
           (c.rule.includes("20") ? 20 : 1)
       )
-        return alert("補足の文字数を確認してね");
+        return showAlert("補足の文字数を確認してね");
       const parts = ["場所", "現在", "予定"].map((x, i) => {
         const note = data.get("note" + i).trim();
         return (
@@ -4673,7 +4909,7 @@ ${[
       const a = s.options[i];
       if (
         !availableOption(a) ||
-        !confirm(
+        !askConfirmation(
           "「" + a.x + "」を有効にしますか？一度有効にすると元に戻せません。",
         )
       )
@@ -4717,7 +4953,7 @@ ${[
       const f = new FormData(e.target),
         x = f.get("title").trim();
       if (!x || s.options.some((a) => a.x === x))
-        return alert("別の名前を入力してね");
+        return showAlert("別の名前を入力してね");
       s.options.push({
         x,
         n: +f.get("price"),
@@ -4775,12 +5011,12 @@ ${[
           f[k] = f[k].trim().replace(/[\r\n]+/g, " ");
           if (!f[k]) {
             e.target.elements[k].focus();
-            return alert("空白だけでは登録できません。");
+            return showAlert("空白だけでは登録できません。");
           }
         }
       }
       if ((f.from || f.until) && (!f.from || !f.until || f.from > f.until))
-        return alert("休暇の日付を確認してね");
+        return showAlert("休暇の日付を確認してね");
       for (const id of ["lead", "deputy", "nickname"])
         if (f[id]) f[id] = f[id].trim();
       if (e.target.querySelector("#materials")) {
@@ -4794,13 +5030,14 @@ ${[
           f.materials.some((a) => !a.weight) ||
           new Set(f.materials.map((a) => a.name)).size !== f.materials.length
         )
-          return alert("材料名の重複と相対値を確認してね");
+          return showAlert("材料名の重複と相対値を確認してね");
       }
       if (e.target.querySelector(".atTime")) {
         f.times = [...e.target.querySelectorAll(".atTime")]
           .map((el) => el.value)
           .sort();
-        if (new Set(f.times).size !== 3) return alert("別々の時刻を選んでね");
+        if (new Set(f.times).size !== 3)
+          return showAlert("別々の時刻を選んでね");
       }
       let fresh = !s;
       if (fresh)
@@ -6142,6 +6379,7 @@ ${[
       const [key, label] = choice,
         text = ui("letterText").value.trim() || label;
       const answer = source?.ask && !source.reply && !source.contact;
+      const customText = !!ui("letterText").value.trim();
       const m = answer
         ? source
         : { agent: source?.agent || activeStaff(), quote: source?.x || "" };
@@ -6150,7 +6388,7 @@ ${[
       ui("letterText").value = "";
       quoteId = null;
       letterIntent = "";
-      deliverReply(m, t, key, text);
+      deliverReply(m, t, key, text, customText);
       ui("composer")?.scrollIntoView({ block: "end" });
     }
     function quoteLabel(x) {
@@ -6166,9 +6404,11 @@ ${[
         t,
         key,
         document.getElementById("custom" + i)?.value.trim() || label,
+        !!document.getElementById("custom" + i)?.value.trim(),
       );
     }
-    function deliverReply(m, t, key, text) {
+    function deliverReply(m, t, key, text, customText = false) {
+      m.customText = customText;
       m.choice = key;
       m.reply = text;
       m.sent = t;
@@ -6435,7 +6675,9 @@ ${[
             (m.sent || m.t) - (m.choice === "trade" ? 0.5 : 0),
             '<article class="mine"><div class="bubble">' +
               quoteLabel(m.quoted ? m.x : "") +
-              esc(m.reply) +
+              (m.customText
+                ? "<span data-original>" + esc(m.reply) + "</span>"
+                : esc(m.reply)) +
               "</div><small>" +
               (m.seenAt > t ? "送信済み" : "既読") +
               "　" +
@@ -6448,7 +6690,9 @@ ${[
           m.sent,
           '<article class="mine"><div class="bubble">' +
             quoteLabel(m.quote) +
-            esc(m.reply) +
+            (m.customText
+              ? "<span data-original>" + esc(m.reply) + "</span>"
+              : esc(m.reply)) +
             "</div><small>" +
             (m.seenAt > t ? "送信済み" : "既読") +
             "　" +
@@ -6588,7 +6832,10 @@ ${[
     }
     function sell(i) {
       let a = s.items[i];
-      if (canSell(a) && confirm("一度手放すと戻りません。返済に充てますか？")) {
+      if (
+        canSell(a) &&
+        askConfirmation("一度手放すと戻りません。返済に充てますか？")
+      ) {
         a.lost = true;
         pay(a.n, "手放した品・" + a.x, now());
         save();
@@ -6598,7 +6845,9 @@ ${[
     function reset() {
       if (cloud) {
         if (
-          confirm("クラウドの進行を全端末でリセットしますか？ 元に戻せません。")
+          askConfirmation(
+            "クラウドの進行を全端末でリセットしますか？ 元に戻せません。",
+          )
         ) {
           s = null;
           result = "";
@@ -6607,7 +6856,7 @@ ${[
         }
         return;
       }
-      if (confirm("これまでの記録をすべて消して最初から始めますか？")) {
+      if (askConfirmation("これまでの記録をすべて消して最初から始めますか？")) {
         localStorage.removeItem(key);
         location.reload();
       }
@@ -6770,6 +7019,7 @@ ${[
       );
       const editing = document.activeElement;
       app.innerHTML = view();
+      refreshWords();
       refreshNotices();
       for (const [k, data] of forms) {
         const form = app.querySelector('form[data-contact="' + k + '"]');
@@ -6975,8 +7225,8 @@ ${[
           const current = await reg.getNotifications({ tag: noticeTag });
           if (count && noticesOn()) {
             if (!current.some((n) => n.data?.count === count))
-              await reg.showNotification("りぺい♡", {
-                body: "未読 " + count + "件",
+              await reg.showNotification(displayText("りぺい♡"), {
+                body: displayText("未読") + " " + count + displayText("件"),
                 icon: "./icon-192.png",
                 badge: "./icon-96.png",
                 tag: noticeTag,
