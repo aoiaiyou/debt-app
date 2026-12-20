@@ -1197,7 +1197,7 @@
           .join("") +
         "</select></label>";
       return (
-        '<hr><h2>わたしの学生プロフィール</h2><small>物語の中の設定だよ。学校名は不要です。</small><div class="row">' +
+        '<hr><h2>わたしの学生プロフィール</h2><small>学校名は記入しなくて大丈夫だよ。</small><div class="row">' +
         field("school", "学校", ["大学", "短大", "専門学校", "高校"]) +
         '<label>年齢（18歳以上）<input type="number" required name="age" min="18" max="120" value="' +
         esc(s?.age || 20) +
@@ -1319,7 +1319,7 @@
     }
     function partyForm() {
       return (
-        "<hr><h2>借用書の記入欄</h2><p>借主と貸主の情報を記入してね。</p><small>架空の名前と住所を使ってね。実在の個人情報は入力しないでください。</small>" +
+        "<hr><h2>借用書の記入欄</h2><p>借主と貸主の情報を記入してね。</p><small>氏名・住所は借用書にそのまま載るよ。</small>" +
         parties
           .map(
             ([key, label, value]) =>
@@ -2097,7 +2097,7 @@ ${[
       <label><span>現住所</span><textarea required maxlength="80" name="borrowAddr" rows="2" placeholder="例　花星市さくら町１丁目２番３号"></textarea></label>
       </div>
       <p class="terms">利息は借入当日から発生し、１円未満の端数は切り上げるものとします。</p>
-      <p class="privacy">架空の氏名・住所を記入してください。実際の借入れは発生しません。</p>
+      <p class="privacy">氏名・住所は記入例をご利用いただけます。個人情報の記入はお控えください。</p>
       <button class="submitLoan">上記の内容で申し込む</button>
       </form></section>`;
     }
@@ -2115,7 +2115,7 @@ ${[
           return form(
             '<label>名前（借用書の借主と共通）<input name="borrower" required maxlength="80" value="' +
               esc(s.borrower || parties[0][2]) +
-              '"></label><small>架空の名前を使ってね。</small>' +
+              '"></label><small>呼び名は「担当者」から変更できるよ。</small>' +
               studentForm(),
           );
         case "school":
@@ -2610,7 +2610,7 @@ ${[
                 ')"><b>' +
                 stamp(c.at) +
                 (c.late ? " ・ 遅れています" : " ・ 受付中") +
-                "</b><p>候補を選んでね。自分の言葉も添えられるよ♡ 実際の住所や個人情報は書かないでね。</p>" +
+                "</b><p>候補を選んでね。自分の言葉も添えられるよ♡ 場所は「自宅」「学校」くらいで大丈夫だよ。</p>" +
                 fields
                   .map(
                     ([label, ...items], i) =>
@@ -4529,7 +4529,7 @@ ${[
           home +
           backSettings +
           box(
-            '<h2>大切なもの</h2><form onsubmit="add(event)"><input name="item" placeholder="架空の品名" maxlength="32" required><input name="value" type="number" min="2" max="10000000" placeholder="評価額（円）" required><label>先に手放すもの<select name="parent">' +
+            '<h2>大切なもの</h2><form onsubmit="add(event)"><input name="item" placeholder="品名（例　腕時計）" maxlength="32" required><input name="value" type="number" min="2" max="10000000" placeholder="評価額（円）" required><label>先に手放すもの<select name="parent">' +
               parentList(s.items) +
               "</select></label><button>登録する</button></form>" +
               s.items
