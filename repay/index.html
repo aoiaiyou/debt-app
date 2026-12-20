@@ -6913,7 +6913,7 @@ ${[
     const worker =
       "serviceWorker" in navigator
         ? navigator.serviceWorker
-            .register("./sw.js")
+            .register("./sw.js", { updateViaCache: "none" })
             .then(() => navigator.serviceWorker.ready)
             .catch(() => null)
         : null;
@@ -6928,7 +6928,11 @@ ${[
     }
     function devicePanel() {
       return box(
-        "<h2>ホーム画面と通知</h2><small>Chromeの「︙」→「ホーム画面に追加」からインストールできます。Pixelでは通知ドットが付き、通知におてがみと不在着信の合計件数を表示します。本文や金額は表示しません。アプリ終了中の新着は次に開いたときに反映します。</small>" +
+        "<h2>ホーム画面と通知</h2>" +
+          (matchMedia("(display-mode: standalone)").matches
+            ? ""
+            : '<p><a href="./install.html">ホーム画面への追加方法を開く</a></p>') +
+          "<small>Pixelでは通知ドットが付き、通知におてがみと不在着信の合計件数を表示します。本文や金額は表示しません。アプリ終了中の新着は次に開いたときに反映します。</small>" +
           btn(
             noticesOn() ? "未読通知をオフにする" : "未読通知をオンにする",
             "toggleNotices()",
