@@ -720,8 +720,58 @@
       letter-spacing: 0.08em;
       padding: 13px 4px;
     }
+    main[hidden],
+    #lockNow[hidden] {
+      display: none !important;
+    }
+    #gate {
+      border: 0;
+      border-radius: 25px;
+      color: #66344c;
+      padding: 24px;
+      width: min(90vw, 360px);
+      text-align: center;
+      background: #fffbfd;
+      box-shadow: 0 14px 60px #79395722;
+    }
+    #gate::backdrop {
+      background: linear-gradient(140deg, #fff2f7, #ede5ff);
+    }
+    #gate input {
+      text-align: center;
+      letter-spacing: 0.6em;
+      font-size: 24px;
+      padding: 10px;
+    }
+    #gate p {
+      color: #9b1943;
+    }
+    #lockNow {
+      width: auto;
+      font-size: 12px;
+      padding: 5px 10px;
+    }
+    .track {
+      height: 13px;
+      background: #f2edf5;
+      border-radius: 12px;
+      overflow: hidden;
+    }
+    .track div {
+      height: 100%;
+      border-radius: 12px;
+    }
+    .stat {
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 9px 0;
+      border-bottom: 1px dotted #efd8e2;
+      flex-wrap: wrap;
+    }
   </style>
-  <main>
+  <dialog id="gate"></dialog>
+  <main hidden>
     <header>
       <button
         class="brand"
@@ -734,7 +784,8 @@
     </header>
     <div style="text-align: center">
       <small id="syncState" role="status">このブラウザに保存</small>
-      <button id="syncButton" onclick="cloudSettings()">クラウドセーブ</button>
+      <button id="lockNow" hidden onclick="lockNow()">🔒 ロック</button
+      ><button id="syncButton" onclick="cloudSettings()">クラウドセーブ</button>
       <button id="retryCloud" hidden onclick="location.reload()">
         再読み込み
       </button>
@@ -1446,7 +1497,7 @@
       );
     }
     function stampToday() {
-      if (!s?.bal || document.hidden) return;
+      if (gate.open || !s?.bal || document.hidden) return;
       const d = D(now());
       s.visits ??= [];
       if (!s.visits.includes(d)) {
@@ -1737,6 +1788,8 @@
     }
     function eventHistory() {
       const names = {
+        monthly: "月間レポート",
+        notice: "予告",
         penalty: "罰の通知",
         trade: "取引結果",
         school: "学校の予定",
@@ -1839,7 +1892,8 @@
         msg(
           (reason ? reason + "に伴う担当変更　本日から" : "本日から") +
             staffName(activeStaff()) +
-            "が受け持つ。これまでの記録は引き継いだ。",
+            "が受け持つ。" +
+            handover(t),
           t,
           false,
           owner(),
@@ -1926,6 +1980,179 @@
       s.mail[0].eventKind = type;
       return true;
     }
+    function summary(month = "") {
+      let start = +s.debt,
+        end = start,
+        paid = 0,
+        interest = 0,
+        fines = 0,
+        cancel = 0,
+        prev = start;
+      const days = new Set(),
+        lost = [];
+      for (const [t, label, balance] of [...s.log].reverse()) {
+        const ym = date(t).slice(0, 7),
+          delta = balance - prev;
+        prev = balance;
+        if (month && ym < month) {
+          start = end = balance;
+          continue;
+        }
+        if (month && ym !== month) continue;
+        end = balance;
+        if (label.startsWith("利息 ＋")) interest += delta;
+        else if (label.startsWith("取引・罰金取消")) cancel -= delta;
+        else if (delta > 0) fines += delta;
+        else paid -= delta;
+        if (/^(成功|失敗|時間切れ)/.test(label)) days.add(D(t));
+        if (/^(強制処分 |手放した品・)/.test(label))
+          lost.push(
+            label
+              .replace(/^(強制処分 |手放した品・)/, "")
+              .replace(/ −¥[\d,]+$/, ""),
+          );
+      }
+      return {
+        start,
+        end,
+        paid,
+        interest,
+        fines,
+        cancel,
+        days: days.size,
+        lost,
+      };
+    }
+    function reportCard(month = "") {
+      const a = summary(month),
+        max = Math.max(a.start, a.end, 1);
+      const bar = (label, n, color) =>
+        "<p>" +
+        label +
+        "　<b>" +
+        yen(n) +
+        '</b></p><div class="track"><div style="background:' +
+        color +
+        ";width:" +
+        (100 * n) / max +
+        '%"></div></div>';
+      const row = (label, value) =>
+        '<div class="stat"><span>' +
+        label +
+        "</span><b>" +
+        value +
+        "</b></div>";
+      return box(
+        "<h2>" +
+          (month
+            ? month.replace("-", "年") +
+              "月" +
+              (month === isoDay(s.day).slice(0, 7)
+                ? "の途中経過"
+                : "のレポート")
+            : "借入時から今日まで") +
+          "</h2>" +
+          bar(month ? "月初・借入時" : "借入時", a.start, "#b19bdb") +
+          bar(
+            month && month !== isoDay(s.day).slice(0, 7) ? "月末" : "現在",
+            a.end,
+            "#ec739c",
+          ) +
+          "<p>残高の変化　" +
+          (a.end === a.start
+            ? "変化なし"
+            : yen(Math.abs(a.end - a.start)) +
+              (a.end > a.start ? " 増加" : " 減少")) +
+          "</p><hr>" +
+          row("返済額", yen(a.paid)) +
+          row("利息", yen(a.interest)) +
+          row("罰金", yen(a.fines)) +
+          row("罰金の取消", yen(a.cancel)) +
+          row("お仕事の記録がある日", a.days + "日") +
+          row("手放したもの", a.lost.length + "点") +
+          (a.lost.length
+            ? "<small>" + esc(a.lost.join(" ・ ")) + "</small>"
+            : ""),
+      );
+    }
+    let selectedMonth = "";
+    function reports() {
+      const months = [...new Set(s.log.map(([t]) => date(t).slice(0, 7)))];
+      if (!months.includes(selectedMonth)) selectedMonth = months[0];
+      return (
+        home +
+        "<h1>わたしの歩み</h1>" +
+        reportCard() +
+        '<label>月ごとの振り返り<select onchange="selectedMonth=this.value;render()">' +
+        months
+          .map(
+            (m) =>
+              "<option " +
+              (m === selectedMonth ? "selected" : "") +
+              ">" +
+              m +
+              "</option>",
+          )
+          .join("") +
+        "</select></label>" +
+        reportCard(selectedMonth) +
+        btn("返済通帳", "go(\'log\')")
+      );
+    }
+    function sendBulletin(t, type, line) {
+      msg(line, t, false, senderFor(activeStaff()), false, 0);
+      s.mail[0].eventKind = type;
+    }
+    function handover(t) {
+      const entry =
+        s.log.find(
+          ([at, x]) =>
+            at <= t &&
+            /^(成功|失敗|時間切れ|手放した品・|強制処分 |罰金・)/.test(x),
+        ) || s.log[0];
+      if (!entry) return;
+      const fact = stamp(entry[0]) + "　" + entry[1];
+      const notes = {
+        事務的: "以上を引継書に転記しました。",
+        偽善的: "ちゃんと覚えておくね。前の担当にもそう伝えたよ。",
+        冷酷: "記録は引き継いだ。説明は要らない。",
+        執念深い: "この一行、前任と二度照合した。",
+        嫌味: "ずいぶん丁寧な申し送りだな。",
+        気分屋: "今日はこの欄が目に留まった。",
+        無関心: "確認済み。",
+        高圧的: "次の報告はここからだ。",
+      };
+      return (
+        " 引継書より「" + fact + "」。" + notes[s.people[activeStaff()].kind]
+      );
+    }
+    function deliverScheduledNews(t) {
+      const month = isoDay(s.day - 1).slice(0, 7);
+      if (month !== isoDay(s.day).slice(0, 7)) {
+        const a = summary(month);
+        sendBulletin(
+          t,
+          "monthly",
+          month.replace("-", "年") +
+            "月のレポートが届きました♡ お仕事の記録 " +
+            a.days +
+            "日、返済 " +
+            yen(a.paid) +
+            "、月末残高 " +
+            yen(a.end) +
+            "。詳しくは「わたしの歩み」へ。",
+        );
+      }
+      if (s.noticeDay <= s.day) {
+        delete s.noticeDay;
+        const pool = ["season"];
+        if (s.items.length) pool.push("item");
+        if (!s.returnDay && rand(10) === 0) pool.push("switch");
+        if (!(s.strictUntil >= s.day) && rand(3) === 0) pool.push("review");
+        handleEvent(draw("noticeEvents", pool, 1), t);
+        s.eventDay = s.day;
+      }
+    }
     function dailyEvent(t) {
       schoolEvents(t);
       if (s.eventDay === D(t)) return;
@@ -1933,7 +2160,23 @@
       const r = rand(100);
       if (r < 2) handleEvent("switch", t);
       else if (r < 12 && !(s.strictUntil >= D(t))) handleEvent("review", t);
-      else if (r < 65) {
+      else if (r >= 65 && r < 85) {
+        s.noticeDay = D(t) + 1;
+        sendBulletin(
+          t,
+          "notice",
+          draw(
+            "headsUp",
+            [
+              "明日、お知らせがあります。",
+              "明日付の通知を一件預かっています。",
+              "次の通知は日付が変わってから開示します。",
+              "明日の欄に印を付けておきました。",
+            ],
+            2,
+          ),
+        );
+      } else if (r < 65) {
         const options = ["season"];
         if (s.items.length) options.push("item");
         if (
@@ -1962,7 +2205,8 @@
         let diff = n - prev;
         prev = n;
         if (x.startsWith("利息 ＋")) totals[D(t)] = diff;
-        else if (diff < 0 && D(t) in totals) totals[D(t)] += diff;
+        else if (diff < 0 && !x.startsWith("取引・罰金取消") && D(t) in totals)
+          totals[D(t)] += diff;
       }
       let cells =
         [..."日月火水木金土"]
@@ -2116,6 +2360,11 @@ ${[
       return (
         home +
         "<h1>せってい</h1>" +
+        btn(
+          "🔐 画面ロック ・ " +
+            (localStorage.getItem(pinKey) ? "設定済み" : "未設定"),
+          "pinForm('set')",
+        ) +
         ["プロフィール", "おしごとと返済", "連絡と記録"]
           .map(
             (title, i) =>
@@ -4357,13 +4606,14 @@ ${[
             s.primary = otherStaff();
             delete s.returnDay;
             msg(
-              "休暇を終えた。記録の続きを確認する。",
+              "休暇を終えた。" + handover(at),
               at,
               false,
               senderFor(activeStaff()),
             );
           }
           interest(at);
+          deliverScheduledNews(at);
           schoolEvents(at);
         } else if (at === limit) settle(false, at, true);
         else if (at === late) {
@@ -5233,7 +5483,7 @@ ${[
       if (e.target.dataset.answer) answer(e.target.dataset.answer);
     };
     function phoneTick(t) {
-      if (!s?.bal || document.hidden) {
+      if (gate.open || !s?.bal || document.hidden) {
         if (ringing) dismiss();
         return;
       }
@@ -5319,6 +5569,14 @@ ${[
             esc(m.x) +
             "</div>" +
             choices +
+            (m.eventKind === "monthly"
+              ? btn(
+                  "この月のレポートを見る",
+                  "selectedMonth='" +
+                    isoDay(D(m.t) - 1).slice(0, 7) +
+                    "';go('reports')",
+                )
+              : "") +
             (m.contact && !m.reply && s.contacts.some((c) => c.uid === m.uid)
               ? btn("定時連絡を書く", "go('contacts')")
               : "") +
@@ -5358,6 +5616,7 @@ ${[
                 "</small></div>",
             ]);
       if (
+        !gate.open &&
         !document.hidden &&
         (s.mail.some((m) => m.t <= t && m.t > (s.seen || 0)) ||
           s.calls.some(([a]) => a <= t && a > (s.seen || 0)))
@@ -5390,7 +5649,7 @@ ${[
     }
     const observer = new IntersectionObserver(
       (entries) => {
-        if (paused || (app.inert && !pending)) return;
+        if (gate.open || paused || (app.inert && !pending)) return;
         if (pending) {
           for (const e of entries)
             if (e.isIntersecting && e.target.isConnected) {
@@ -5425,7 +5684,7 @@ ${[
         .map(([t, x, n], i) => {
           if (x.startsWith("お仕事開始・失った予定")) return "";
           let diff = n - (s.log[i + 1]?.[2] ?? +s.debt);
-          if (diff < 0) paid -= diff;
+          if (diff < 0 && !x.startsWith("取引・罰金取消")) paid -= diff;
           else added += diff;
           return (
             "<tr><td><small>" +
@@ -5450,7 +5709,7 @@ ${[
         yen(s.bal) +
         '</h1><div class="row"><div class="minus">返済累計<br>' +
         yen(paid) +
-        '</div><div class="plus">利息・罰金累計<br>' +
+        '</div><div class="plus">利息・罰金（取消後）<br>' +
         yen(added) +
         "</div></div><table><thead><tr><th>日時・摘要</th><th>増減</th><th>残高</th></tr></thead><tbody>" +
         rows +
@@ -5552,6 +5811,7 @@ ${[
           )
         );
       if (page === "mail") return thread(t);
+      if (page === "reports") return reports();
       if (page === "log") return book();
       if (page === "check" && s.meeting?.id === slot(t).id) {
         const m = s.meeting;
@@ -5580,6 +5840,13 @@ ${[
             s.rate +
             "%",
         ) +
+        (s.noticeDay > s.day
+          ? box(
+              "<b>✉ 明日、お知らせがあります</b><p>" +
+                isoDay(s.noticeDay) +
+                "　午前0時におてがみへ</p>",
+            )
+          : "") +
         (result ? box("前回のお仕事　" + esc(result)) : "") +
         box(
           '<div class="row">きょうのノルマ <b>' +
@@ -5619,6 +5886,7 @@ ${[
         ) +
         btn("⏰ 定時連絡 " + (s.contacts.length || ""), "go('contacts')") +
         btn("🎀 大切なもの", "go('items')") +
+        btn("🌷 わたしの歩み", "selectedMonth='';go('reports')") +
         btn("📖 返済通帳", "go('log')") +
         "</div>" +
         btn("💌 お約束・借用書", "go('rules')") +
@@ -5792,14 +6060,195 @@ ${[
       "2027-11-03",
       "2027-11-23",
     ];
-    if (cfg) prepareCloud(true);
-    else {
-      advance(now());
-      render();
+    const pinKey = key + "-lock",
+      gate = ui("gate"),
+      main = document.querySelector("main");
+    let started = false,
+      gateMode = "",
+      gateEpoch = 0;
+    function boot() {
+      if (started) return;
+      started = true;
+      if (cfg) prepareCloud(true);
+      else {
+        advance(now());
+        render();
+      }
     }
+    function pinForm(mode) {
+      gateMode = mode;
+      gateEpoch++;
+      if (ringing) dismiss();
+      const locked = mode === "lock",
+        has = !!localStorage.getItem(pinKey);
+      main.hidden = locked;
+      const field = (id, label) =>
+        "<label>" +
+        label +
+        '<input name="' +
+        id +
+        '" type="password" inputmode="numeric" autocomplete="off" pattern="[0-9]{4}" minlength="4" maxlength="4" required></label>';
+      gate.innerHTML =
+        '<form autocomplete="off"><h1>りぺい♡</h1><h2>' +
+        {
+          lock: "おかえりなさい",
+          set: has ? "番号の変更" : "画面ロックの設定",
+          off: "画面ロックの解除",
+        }[mode] +
+        "</h2>" +
+        (has ? field("old", locked ? "4桁の番号" : "現在の番号") : "") +
+        (mode === "set"
+          ? field("code", "新しい番号（数字4桁）") +
+            field("again", "もう一度入力")
+          : "") +
+        '<p role="alert"></p><button class="primary">' +
+        (locked
+          ? "ロックを開く"
+          : mode === "set"
+            ? "保存してロック"
+            : "ロックを解除") +
+        "</button></form>" +
+        (!locked
+          ? "<small>このブラウザで起動時と画面を離れたときにロックします。データの暗号化や番号の復旧はできません。</small>" +
+            (has && mode === "set"
+              ? btn("ロックを解除する", "pinForm(\'off\')")
+              : "") +
+            btn("キャンセル", "closeGate()")
+          : "");
+      gate.oncancel = (e) => {
+        e.preventDefault();
+        if (!locked) closeGate();
+      };
+      gate.querySelector("form").onsubmit = submitPin;
+      if (!gate.open) gate.showModal();
+      gate.querySelector("input").focus();
+    }
+    function closeGate() {
+      gateEpoch++;
+      gateMode = "";
+      gate.close();
+      gate.replaceChildren();
+      main.hidden = false;
+      ui("lockNow").hidden = !localStorage.getItem(pinKey);
+      if (!started) boot();
+      else if (!paused && !pending) {
+        advance(now());
+        if (
+          s &&
+          (page === "settings" ||
+            page === "mail" ||
+            page === "home" ||
+            s.reflection ||
+            s.job ||
+            !s.bal)
+        )
+          render();
+      }
+    }
+    async function digestPin(code, salt) {
+      const enc = new TextEncoder();
+      const k = await crypto.subtle.importKey(
+        "raw",
+        enc.encode(code),
+        "PBKDF2",
+        false,
+        ["deriveBits"],
+      );
+      const bits = await crypto.subtle.deriveBits(
+        {
+          name: "PBKDF2",
+          hash: "SHA-256",
+          salt: enc.encode(salt),
+          iterations: 600000,
+        },
+        k,
+        256,
+      );
+      return btoa(String.fromCharCode(...new Uint8Array(bits)));
+    }
+    async function submitPin(e) {
+      e.preventDefault();
+      const epoch = gateEpoch,
+        form = e.target,
+        button = form.querySelector("button"),
+        err = form.querySelector("p");
+      if (button.disabled) return;
+      button.disabled = true;
+      const { old, code, again } = Object.fromEntries(new FormData(form));
+      try {
+        const stored = localStorage.getItem(pinKey),
+          record = JSON.parse(stored);
+        if (record) {
+          if (record.until > Date.now()) {
+            err.textContent = "少し待ってからもう一度入力してね。";
+            return;
+          }
+          const actual = await digestPin(old, record.salt);
+          if (epoch !== gateEpoch || stored !== localStorage.getItem(pinKey))
+            return;
+          if (record.hash !== actual) {
+            record.misses = (record.misses || 0) + 1;
+            record.until = Date.now() + (record.misses >= 5 ? 30000 : 0);
+            localStorage.setItem(pinKey, JSON.stringify(record));
+            form.reset();
+            err.textContent =
+              "番号が違います。" + (record.misses >= 5 ? "30秒待ってね。" : "");
+            return;
+          }
+        }
+        if (gateMode === "set") {
+          if (code !== again) {
+            err.textContent = "新しい番号が一致しません。";
+            return;
+          }
+          const salt = crypto.randomUUID(),
+            hash = await digestPin(code, salt);
+          if (epoch !== gateEpoch || stored !== localStorage.getItem(pinKey))
+            return;
+          localStorage.setItem(pinKey, JSON.stringify({ salt, hash }));
+          pinForm("lock");
+          return;
+        }
+        if (gateMode === "off") localStorage.removeItem(pinKey);
+        else if (record)
+          localStorage.setItem(
+            pinKey,
+            JSON.stringify({ salt: record.salt, hash: record.hash }),
+          );
+        closeGate();
+      } catch {
+        err.textContent =
+          "番号を確認できません。ブラウザの保存設定をご確認ください。";
+      } finally {
+        button.disabled = false;
+      }
+    }
+    function lockNow() {
+      if (localStorage.getItem(pinKey)) pinForm("lock");
+      else if (gate.open) closeGate();
+    }
+    window.addEventListener("storage", (e) => {
+      if (
+        e.key === pinKey &&
+        e.newValue &&
+        e.oldValue &&
+        JSON.parse(e.newValue).hash === JSON.parse(e.oldValue).hash
+      )
+        return;
+      if (e.key === pinKey || e.key === null) lockNow();
+    });
+    window.addEventListener("pagehide", lockNow);
+    if (localStorage.getItem(pinKey)) lockNow();
+    else {
+      main.hidden = false;
+      boot();
+    }
+
     let lastTick = now(),
       lastPhoneTick = lastTick;
     document.addEventListener("visibilitychange", () => {
+      if (document.hidden) lockNow();
+      if (gate.open) return;
       if (document.hidden && ringing) dismiss();
       if (!paused && !pending && !app.inert && !document.hidden) {
         lastTick = now();
@@ -5809,6 +6258,7 @@ ${[
       }
     });
     setInterval(() => {
+      if (!started || gateMode === "lock") return;
       if (paused || pending || app.inert) {
         if (ringing && (paused || !pending)) dismiss();
         return;
