@@ -1150,6 +1150,37 @@
         padding: 5px;
       }
     }
+    #app .jubilee {
+      position: relative;
+      text-align: center;
+      padding: 17px 12px 19px;
+      background: linear-gradient(125deg, #fff4be, #fff9eb 40%, #ffd9e9);
+      outline: 1px dashed #e6aa59;
+      outline-offset: -7px;
+      color: #823c4d;
+      font-size: 13px;
+    }
+    .jubilee h2 {
+      font-size: clamp(16px, 4.6vw, 21px);
+      color: #b63161;
+      margin: 5px 0;
+    }
+    .jubilee small {
+      letter-spacing: 0.14em;
+      color: #956117;
+    }
+    .jubilee .glints i {
+      right: 7%;
+      top: 14%;
+      color: #ffb437;
+    }
+    .jubilee .glints i:nth-child(2) {
+      left: 7%;
+      right: auto;
+    }
+    .jubilee .glints i:nth-child(n + 3) {
+      display: none;
+    }
   </style>
   <dialog id="gate"></dialog>
   <main hidden>
@@ -1207,7 +1238,161 @@
   <script>
     const bow45 =
       '<path fill="#ff79a0" d="M0 0Q-22-25-20-6Q-25 14 0 3Q24 16 20-5Q21-23 0 0Z"/><path d="M-10-4L0 1L10-4"/><circle r="6" fill="#ffcada"/>';
-    function mascot() {
+    function milestones(today) {
+      const first = s?.log?.at(-1);
+      if (!first) return [];
+      const start = D(first[0]),
+        dt = new Date(start * day),
+        y = dt.getUTCFullYear(),
+        m = dt.getUTCMonth(),
+        d = dt.getUTCDate();
+      const addMonths = (n) =>
+        Date.UTC(
+          y,
+          m + n,
+          Math.min(d, new Date(Date.UTC(y, m + n + 1, 0)).getUTCDate()),
+        ) / day;
+      const cards = [
+        [start + 7, "1週間", "最初の一週間、よくがんばったね！"],
+        [start + 30, "30日", "小さな一歩を重ねてきたきみに、花まるを贈るよ♡"],
+        [start + 100, "100日", "ひゃくにち記念！ 両手いっぱいの拍手をきみに♪"],
+        [addMonths(6), "半年", "季節がふたつ巡ったね。ここまでおつかれさま♡"],
+      ];
+      for (let i = 1; i <= new Date(today * day).getUTCFullYear() - y; i++)
+        cards.push([
+          addMonths(12 * i),
+          i + "周年",
+          "今日までのきみに、とびきり大きな花まる！",
+        ]);
+      return cards.filter(([at]) => at <= today).reverse();
+    }
+    function celebration([at, label, line]) {
+      return (
+        '<section class="jubilee">' +
+        sparkle45 +
+        "<small>✦　" +
+        isoDay(at).replaceAll("-", ".") +
+        "　✦</small><h2>契約から" +
+        label +
+        " おめでとう！</h2><div>" +
+        line +
+        "</div></section>"
+      );
+    }
+    function todayCard(t) {
+      const latest = milestones(D(t))[0];
+      return latest?.[0] === D(t) ? celebration(latest) : "";
+    }
+    function wardrobe(t) {
+      const at = date(t),
+        md = at.slice(5, 10),
+        month = +md.slice(0, 2),
+        hour = +at.slice(11, 13);
+      const season = Math.floor((month % 12) / 3),
+        period = hour < 5 || hour >= 21 ? 3 : hour < 11 ? 0 : hour < 17 ? 1 : 2;
+      const festival = {
+        "01-01": "newYear",
+        "01-02": "newYear",
+        "01-03": "newYear",
+        "02-14": "heart",
+        "03-03": "doll",
+        "07-07": "star",
+        "10-31": "witch",
+        "12-24": "santa",
+        "12-25": "santa",
+      }[md];
+      const flower = (color, core) =>
+        '<g transform="translate(117 52)" stroke-width="2">' +
+        Array.from(
+          { length: 6 },
+          (_, i) =>
+            '<ellipse transform="rotate(' +
+            i * 60 +
+            ')" cy="-11" rx="7" ry="10" fill="' +
+            color +
+            '"/>',
+        ).join("") +
+        '<circle r="8" fill="' +
+        core +
+        '"/></g>';
+      const star =
+        '<path fill="#ffe16b" d="M0-17L6-6L18-5L9 4L11 16L0 10L-11 16L-9 4L-18-5L-6-6Z"/>';
+      const crown =
+        '<path fill="#ffda56" d="M65 54L60 26L77 37L88 17L99 37L117 26L111 54Z"/><path fill="#fd7d97" d="M88 34L95 43L88 51L81 43Z"/>';
+      const cap =
+        '<path fill="#e74965" d="M42 57Q58-20 128 17L151 48Q130 36 112 51Z"/><circle cx="151" cy="48" r="11"/><path d="M45 49Q84 31 126 49Q141 66 123 66Q86 53 49 66Q34 65 45 49"/>';
+      const seasonal = [
+        '<path fill="#8fc4f6" d="M45 53Q85-15 131 53Z"/><circle cx="87" cy="18" r="11"/><rect x="42" y="45" width="92" height="16" rx="8" fill="#e9f8ff"/>',
+        flower("#ffadb9", "#fff29a"),
+        '<path fill="#ffdc80" d="M52 50Q58-3 104 18Q121 24 125 51Z"/><path stroke="#4fbac0" stroke-width="8" d="M56 40H121"/><ellipse cx="88" cy="51" rx="59" ry="10" fill="#ffdc80"/>',
+        '<path fill="#bc503e" d="M46 55C8 33 93 5 127 35Q148 48 120 56Z"/><path d="M75 24L70 14" stroke-width="7"/><path fill="#ffc560" d="M117 57Q95 30 128 25Q139 49 117 57Z"/>',
+      ];
+      const special = {
+        newYear: [flower("#fb535c", "#ffcf55"), "#ec4057", "お正月の晴れ着"],
+        heart: [
+          '<path fill="#ff548b" d="M114 72C60 35 101 17 114 39C134 12 163 46 114 72Z"/>',
+          "#90415c",
+          "バレンタインのハート",
+        ],
+        doll: [
+          crown + flower("#ffb4d9", "#ffe785"),
+          "#e68dd4",
+          "ひな祭りのおひなさま",
+        ],
+        star: [
+          '<g transform="translate(115 48)">' + star + "</g>",
+          "#594eaf",
+          "七夕の星空",
+        ],
+        witch: [
+          '<path fill="#64449c" d="M48 52L83 4L120 21L95 24L125 52Z"/><path stroke="#ff993a" stroke-width="9" d="M60 39H110"/><ellipse cx="86" cy="53" rx="58" ry="9" fill="#563582"/>',
+          "#fe903a",
+          "ハロウィンの魔法使い",
+        ],
+        santa: [cap, "#dc354c", "クリスマスのサンタ"],
+      }[festival];
+      const color =
+        special?.[1] || ["#61cfb9", "#ff6999", "#f59b4f", "#9991e7"][period];
+      const trim = [
+        '<path d="M59 119L71 160H103L116 119" fill="#fff4c8"/><path d="M74 148H98V157H74Z" fill="#80dbce"/>',
+        '<path d="M62 124L88 145L114 124" stroke="#fff" stroke-width="6" fill="none"/>',
+        '<path fill="#ffe9ca" d="M55 127L78 161H96L120 127L87 141Z"/><g transform="translate(88 138) scale(.72)">' +
+          bow45 +
+          "</g>",
+        '<path d="M88 125V160" stroke="#fff"/><path fill="#fff3a0" d="M75 132Q60 144 78 150Q55 157 61 138Z"/><circle cx="96" cy="145" r="3"/><circle cx="96" cy="155" r="3"/>',
+      ][period];
+      const sash =
+        '<path stroke="#fff4c3" stroke-width="9" d="M63 124L98 153M113 124L75 153"/><path fill="#ffb453" d="M54 147H122L125 158H51Z"/>';
+      const costume = special
+        ? festival === "santa"
+          ? '<path stroke="white" stroke-width="9" d="M87 124V161"/><path stroke-width="8" d="M57 149H119"/>'
+          : ["newYear", "doll"].includes(festival)
+            ? sash
+            : '<g transform="translate(88 144) scale(.8)">' + star + "</g>"
+        : trim;
+      const name =
+        special?.[2] ||
+        ["冬のニット帽", "春の花飾り", "夏の麦わら帽子", "秋のベレー帽"][
+          season
+        ] +
+          "と" +
+          [
+            "朝のエプロン",
+            "昼のチア衣装",
+            "夕方のリボンコート",
+            "夜のパジャマ",
+          ][period];
+      return {
+        color,
+        costume,
+        name,
+        hat: special?.[0] || seasonal[season],
+        night: period === 3,
+      };
+    }
+    function mascot(t = now()) {
+      const outfit = wardrobe(t);
+
       const pom = (x, y, c, light) =>
         '<g transform="translate(' +
         x +
@@ -1218,21 +1403,21 @@
         '" d="M0-25L6-18L14-22L16-13L24-11L20-3L26 3L19 8L20 17L11 17L6 25L-1 20L-10 25L-13 16L-22 16L-20 6L-26 1L-20-6L-23-14L-13-15L-9-24Z"/><path fill="none" stroke="' +
         light +
         '" stroke-width="4" d="M-14 2l8-5-3-8M-6 12l6-8 7 9M4-13l2 9 9 1"/></g>';
-      return `<svg viewBox="0 0 176 170" class="cheer" aria-hidden="true" stroke="#754350" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" fill="#fffdf8">
+      return `<svg viewBox="0 0 176 170" class="cheer" role="img" aria-label="${outfit.name}のうさぎ" stroke="#754350" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" fill="#fffdf8">
  <g transform="rotate(7 88 86)">
  <path d="M51 65C21 9 58-22 75 54M96 53C113-21 151 9 125 68"/>
  <path stroke="#ffc0d3" stroke-width="9" d="M57 45Q52 31 55 24M114 46Q122 24 121 27"/>
- <path d="M61 119Q87 107 114 122L130 164H47Z" fill="#ff6999"/>
- <path d="M62 124L88 145L114 124" stroke="#fff" stroke-width="6" fill="none"/>
+ <path d="M61 119Q87 107 114 122L130 164H47Z" fill="${outfit.color}"/>
+ ${outfit.costume}
  <path d="M58 53Q87 42 118 54C155 71 156 127 89 128C18 128 18 71 58 53Z"/>
- <g transform="translate(115 51) rotate(21)">${bow45}</g>
+ ${outfit.hat}
  <g fill="#ffb3c0" stroke="none"><ellipse cx="58" cy="100" rx="12" ry="7"/><ellipse cx="118" cy="100" rx="12" ry="7"/></g>
  <ellipse cx="66" cy="86" rx="4" ry="6" fill="#653e48"/><circle cx="65" cy="84" r="2" stroke="none"/>
  <path d="M116 82L106 87L116 90" fill="none" stroke-width="4"/>
  <path d="M80 97Q88 103 95 97Q89 116 80 97Z" fill="#ff7791"/>
  <path d="M76 94Q80 100 87 94Q94 101 99 94" fill="none"/>
  <path d="M60 132Q29 110 28 132Q32 150 54 152M115 134Q144 111 147 127Q151 143 123 154"/>
- </g>${pom(33, 115, "#ff9bbd", "#fff0ee")}${pom(147, 129, "#ffcd56", "#fff4b2")}
+ </g>${outfit.night ? '<g transform="translate(38 128) scale(1.25)"><path fill="#ffef9c" d="M0-17L6-6L18-5L9 4L11 16L0 10L-11 16L-9 4L-18-5L-6-6Z"/></g><path d="M124 137Q127 124 142 130Q158 124 161 141Q161 154 130 152Q114 148 124 137Z"/>' : pom(33, 115, outfit.color, "#fff0ee") + pom(147, 129, "#ffcd56", "#fff4b2")}
  </svg>`;
     }
     const sparkle45 =
@@ -2573,6 +2758,7 @@
       return (
         home +
         "<h1>わたしの歩み</h1>" +
+        milestones(D(now())).map(celebration).join("") +
         reportCard() +
         '<label>月ごとの振り返り<select onchange="selectedMonth=this.value;render()">' +
         months
@@ -6335,6 +6521,7 @@ ${[
             cheerLine(t) +
             "</span>",
         ) +
+        todayCard(t) +
         (s.noticeDay > s.day
           ? box(
               "<b>✉ 明日、お知らせがあります</b><p>" +
@@ -6719,7 +6906,8 @@ ${[
       boot();
     }
 
-    let lastTick = now(),
+    let outfitHour = Math.floor(now() / hour),
+      lastTick = now(),
       lastPhoneTick = lastTick;
     document.addEventListener("visibilitychange", () => {
       if (document.hidden) lockNow();
@@ -6733,6 +6921,15 @@ ${[
       }
     });
     setInterval(() => {
+      const clockHour = Math.floor(now() / hour);
+      if (clockHour !== outfitHour) {
+        outfitHour = clockHour;
+        document.querySelectorAll("svg.cheer").forEach((el) => {
+          el.outerHTML = mascot();
+        });
+        const line = app.querySelector(".cheerline");
+        if (s && line) line.textContent = cheerLine(now());
+      }
       if (!started || gateMode === "lock") return;
       if (paused || pending || app.inert) {
         if (ringing && (paused || !pending)) dismiss();
