@@ -2237,16 +2237,18 @@ ${[
         typing: due - Math.min(delay, 1800 + rand(2200)),
       });
     }
-    function burst(t, x, quota = false) {
-      const who = sender(),
-        stop = quota ? (D(t) + 1) * day - 9 * hour : Infinity;
-      msg(x, t, true, who, true, 2200);
-      s.mail[0].quota = quota;
-      s.mail[0].failure = !quota;
-      if (!quota && !rand(4)) {
-        s.mail[0].ask = false;
-        s.mail[0].x = "報酬ゼロ。明細に記録した。";
-      }
+    function burst(
+      t,
+      x,
+      quota = false,
+      ask = true,
+      auto = false,
+      who = sender(),
+    ) {
+      const stop = quota ? (D(t) + 1) * day - 9 * hour : Infinity;
+      msg(x, t, ask, who, true, 2200);
+      Object.assign(s.mail[0], { quota, failure: !quota, timeout: auto });
+      if (!quota && (!ask || rand(100) >= (auto ? 85 : 55))) return;
       let a = t + 3000;
       const followIndex = rand(4);
       for (
@@ -2306,7 +2308,7 @@ ${[
       const step = 10 ** Math.max(0, Math.floor(Math.log10(amount)) - 1);
       return Math.ceil(amount / step) * step;
     }
-    function fine(t, reason) {
+    function fine(t, reason, who = sender()) {
       const rules = {
         failure: ["失敗", s.base, [5, 10, 15, 20, 25]],
         timeout: ["時間切れ", s.base, [20, 25, 30, 35, 40]],
@@ -2320,83 +2322,242 @@ ${[
       );
       s.bal += n;
       log("罰金・" + label + " ＋" + yen(n), t);
-      msg(label + "の罰金" + yen(n) + "を加算した。", t, false);
+      msg(
+        label + "の罰金" + yen(n) + "を加算した。",
+        t,
+        false,
+        who,
+        true,
+        3000 + rand(3000),
+      );
       attachDeal("fine", n);
     }
+    // Reduction bias, preferred explanation, chance of asking, and voice.
+    const settlementStyle = {
+      高圧的: [6, "評価", 78, "明細を見ろ。", "原因を今すぐ報告しろ。"],
+      冷酷: [8, "無言", 25, "これで確定だ。", "理由だけ述べろ。"],
+      嫌味: [
+        4,
+        "評価",
+        72,
+        "思ったより残ったかな？",
+        "今度はどんな事情があったのかな？",
+      ],
+      気分屋: [2, "都合", 48, "今日はここまで。", "気が変わる前に説明して。"],
+      事務的: [
+        0,
+        "経費",
+        58,
+        "精算を完了しました。",
+        "記録のため、原因をお知らせください。",
+      ],
+      偽善的: [
+        1,
+        "評価",
+        65,
+        "次はもっと頑張ろうね。",
+        "何がいけなかったか、自分で言えるよね？",
+      ],
+      執念深い: [
+        5,
+        "経費",
+        84,
+        "明細の控えは残した。",
+        "記録と照らし合わせる。何があった？",
+      ],
+      無関心: [-3, "無言", 12, "以上。", "理由は？"],
+    };
+    const reasons = {
+      経費: [
+        "事務手数料",
+        "交通費",
+        "連絡調整費",
+        "備品使用料",
+        "臨時登録料",
+        "手配料",
+        "記録保管料",
+        "受付代行料",
+        "管理費",
+        "伝票作成料",
+      ],
+      評価: [
+        "事前準備の不足",
+        "受け答えの評価",
+        "段取りの不備",
+        "報告の簡潔さ",
+        "時間配分の評価",
+        "確認不足",
+        "引き継ぎの不足",
+      ],
+      都合: [
+        "担当者の予定変更",
+        "担当内の予算調整",
+        "締め日の都合",
+        "担当者の判断",
+        "今月の帳尻合わせ",
+        "担当枠の変更",
+      ],
+    };
+    function drawCut(p, t) {
+      const bias = settlementStyle[p.kind][0] + mood(p, t) - 4;
+      const roll = rand(100);
+      if (roll < 20 - bias) return 0;
+      if (roll >= 98) return 100;
+      return 22 + bias + rand(36);
+    }
+    function success(t, j, p) {
+      const [, preferred, , end] = settlementStyle[p.kind];
+      const free = !!s.free,
+        half = s.half === D(j.t),
+        cut = free ? 0 : drawCut(p, t);
+      const reward = free
+        ? 0
+        : Math.floor((Number(s.base) * (100 - cut)) / (half ? 200 : 100));
+      const category = rand(2)
+        ? preferred
+        : pick(["経費", "評価", "都合", "無言"]);
+      const reason =
+        cut && category !== "無言"
+          ? draw("cut" + category, reasons[category], 4)
+          : "";
+      const detailed = reason && rand(4) < (p.kind === "事務的" ? 4 : 2);
+      const penalty = free ? "次回無報酬の罰" : half ? "半額の罰" : "";
+      const detail = free
+        ? ""
+        : cut === 100
+          ? "全額没収"
+          : !cut
+            ? half
+              ? ""
+              : "満額"
+            : reason + (detailed ? " " + cut + "％減" : "");
+      const label = [detail, penalty].filter(Boolean).join("・");
+      s.free = false;
+      pay(reward, "成功" + (label ? "・" + label : ""), t);
+      if (s.bal) {
+        const breakdown = detailed
+          ? "基本額" + yen(+s.base) + "、" + reason + "で" + cut + "％減。"
+          : reason
+            ? reason + "を適用。"
+            : "";
+        msg(
+          breakdown +
+            (penalty ? penalty + "。" : "") +
+            "今回の報酬は" +
+            yen(reward) +
+            "。" +
+            end,
+          t,
+          false,
+          senderFor(activeStaff()),
+          false,
+        );
+      }
+      s.fail = 0;
+      shiftMood(p, -1);
+    }
+    const inquiryLines = {
+      高圧的: [
+        "どこでつまずいた？ 要点だけ言え。",
+        "説明がまだだぞ。何があった？",
+        "一時間あった。報告はどうした？",
+      ],
+      冷酷: ["経緯を一行で。", "原因は何だ。", "未報告の理由は。"],
+      嫌味: [
+        "今度は何のせいにするのかな？",
+        "報告欄だけは立派に埋められるよね？",
+        "時計の見方から確認する？",
+      ],
+      気分屋: [
+        "やっぱり気になる。何があった？",
+        "今だけ聞く。理由は？",
+        "待ってたんだけど。何してたの？",
+      ],
+      事務的: [
+        "経緯の記入をお願いします。",
+        "原因の欄が空白です。ご回答ください。",
+        "期限内に報告できなかった理由をお知らせください。",
+      ],
+      偽善的: [
+        "振り返りも大事だよね。何があったの？",
+        "同じ失敗をしないために、原因を教えてね。",
+        "約束の時間、どうして守れなかったのかな？",
+      ],
+      執念深い: [
+        "報告欄が一つ空いてる。理由は？",
+        "経緯も残す。どこで予定が狂った？",
+        "開始時刻は控えてある。報告がなかった理由は？",
+      ],
+      無関心: ["原因は。", "何があった。", "連絡は？"],
+    };
+    function failureRisk(p, auto, level, streak) {
+      const strictness = p.seed % 11;
+      return (
+        16 +
+        level * 2 +
+        Math.min(22, (streak - 1) * 11) +
+        (auto ? 18 + strictness * 2 : 0)
+      );
+    }
     function settle(ok, t, auto = false) {
-      let j = s.job;
-      shiftMood(s.people[activeStaff()], ok ? -1 : auto ? 2 : 1);
+      const j = s.job;
+      if (!j) return;
+      const id = activeStaff(),
+        p = s.people[id],
+        who = senderFor(id);
       s.job = null;
       s.mail.forEach((m) => {
         if (m.read && !m.reply) m.read += t - j.t;
       });
       if (ok) {
-        let r = rand(100),
-          cut = r < 20 ? 0 : r < 98 ? 30 + rand(41) : 100;
-        let n = s.free
-          ? 0
-          : Math.floor(
-              ((s.base * (100 - cut)) / 100) * (s.half === D(j.t) ? 0.5 : 1),
-            );
-        let why = s.free
-          ? "無報酬の罰"
-          : cut === 100
-            ? "全額没収"
-            : cut
-              ? draw("deduction", [
-                  "事務手数料",
-                  "待機料",
-                  "再確認費",
-                  "衣装管理費",
-                  "名札発行料",
-                  "連絡調整費",
-                  "備品使用料",
-                  "臨時登録料",
-                  "現場確認費",
-                  "伝票作成料",
-                  "手配料",
-                  "記録保管料",
-                  "時間調整費",
-                  "受付代行料",
-                ]) +
-                " " +
-                cut +
-                "%引き"
-              : "満額";
-        s.free = false;
-        pay(n, "成功・" + why, t);
-        s.fail = 0;
+        success(t, j, p);
+        result = s.log[0][1];
       } else {
-        log(auto ? "時間切れ・報酬0円" : "失敗・報酬0円", t);
-        burst(
-          t,
-          draw("failure", [
-            "何やってる！ 失敗の理由を報告しろ。",
-            "報酬ゼロだ。どこでつまずいた？",
-            "その結果で終わりか？ 説明しろ。",
-            "失敗の記録を入れた。確認したか？",
-            "話が違うぞ。何があった？",
-            "今の件、経緯を順に言え。",
-            "明細を見ろ。これで合ってるな？",
-            "報告を受けた。次はどうする？",
-          ]),
-        );
-        if (++s.fail > 1 || rand(3) === 0) {
-          let r = rand(3);
-          if (!r) fine(t, auto ? "timeout" : "failure");
+        const level = mood(p, t);
+        const status = auto ? "時間切れ（無断放置）" : "失敗";
+        result = status + "・報酬0円";
+        log(result, t);
+        const [, , askRate, , question] = settlementStyle[p.kind];
+        const ask = rand(100) < askRate + (auto ? 10 : 0);
+        const notice = status + "・報酬0円。";
+        const line =
+          notice +
+          (ask
+            ? draw(
+                "inquiry" + p.kind,
+                [question, ...inquiryLines[p.kind].slice(0, auto ? 3 : 2)],
+                2,
+              )
+            : p.kind === "事務的"
+              ? "処理を完了しました。"
+              : "記録した。");
+        const risk = failureRisk(p, auto, level, ++s.fail);
+        shiftMood(p, auto ? 2 : 1);
+        burst(t, line, false, ask, auto, who);
+        if (rand(100) < risk) {
+          const penalty = pick([
+            "fine",
+            ...(!s.free ? ["free"] : []),
+            ...(!(s.half >= D(t)) ? ["half"] : []),
+          ]);
+          if (penalty === "fine") fine(t, auto ? "timeout" : "failure", who);
           else {
-            if (r === 1) s.free = true;
+            if (penalty === "free") s.free = true;
             else s.half = D(t) + 1;
             msg(
-              r === 1 ? "次の成功報酬はゼロだ。" : "明日の報酬は全部半額だ。",
+              penalty === "free"
+                ? "次の成功報酬はゼロだ。"
+                : isoDay(s.half) + "の報酬は全部半額だ。",
               t,
               false,
+              who,
+              true,
+              3000 + rand(3000),
             );
-            attachDeal(r === 1 ? "free" : "half");
+            attachDeal(penalty);
           }
         }
       }
-      result = s.log[0][1];
       page = "home";
     }
     function advance(t) {
@@ -3053,6 +3214,14 @@ ${[
         protest: "納得できません",
         no: "お断りします",
       };
+      if (m.failure) {
+        choices.report = m.timeout
+          ? "報告の期限を過ぎてしまいました"
+          : "準備が足りませんでした";
+        choices.excuse = m.timeout
+          ? "時間内に連絡できない事情がありました"
+          : "予定外のことがありました";
+      }
       const keys = m.failure
         ? ["sorry", "excuse", "report", "protest"]
         : m.depth
@@ -3115,7 +3284,14 @@ ${[
       } else if (roll >= (p.kind === "無関心" ? 45 : 18)) {
         const again = (m.depth || 0) < 2 && rand(12) < level + 1;
         const delay = roll < 36 ? 18000 : 2600 + rand(4600);
-        let line = v[key === "wait" ? 2 : tough || key === "sorry" ? 3 : 1];
+        let line =
+          m.failure && key === "report"
+            ? p.kind === "事務的"
+              ? "理由を受け付けました。精算済みの結果は変わりません。"
+              : p.kind === "無関心"
+                ? "記録した。"
+                : "理由は聞いた。結果はそのままだ。"
+            : v[key === "wait" ? 2 : tough || key === "sorry" ? 3 : 1];
         if (repeat && rand(2) && !["事務的", "偽善的"].includes(p.kind))
           line =
             draw("repeat", [
