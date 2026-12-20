@@ -1181,6 +1181,61 @@
     .jubilee .glints i:nth-child(n + 3) {
       display: none;
     }
+    #composer {
+      position: sticky;
+      bottom: 0;
+      background: #fff9fc;
+      border: 1px solid #f6ccdc;
+      border-radius: 20px;
+      padding: 8px 12px calc(8px + env(safe-area-inset-bottom));
+      text-align: left;
+      box-shadow: 0 -4px 20px #75365513;
+    }
+    #composer select,
+    #composer input {
+      padding: 8px;
+      background: white;
+    }
+    #composer button {
+      width: auto;
+      white-space: nowrap;
+      padding: 7px 15px;
+      margin: 0;
+      font-size: 15px;
+    }
+    #composer .quoted {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      justify-content: space-between;
+      color: #963860;
+      font-size: 13px;
+    }
+    .quoted span,
+    .citation {
+      display: block;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .mine .bubble {
+      max-width: 100%;
+    }
+    .citation {
+      border-bottom: 1px solid #e8aeca;
+      margin-bottom: 4px;
+    }
+    .thread button.quoteAction {
+      width: auto;
+      background: transparent;
+      box-shadow: none;
+      border: 0;
+      color: #983367;
+      padding: 6px 10px;
+    }
+    .thread {
+      height: calc(100dvh - 435px);
+    }
   </style>
   <dialog id="gate"></dialog>
   <main hidden>
@@ -1858,6 +1913,10 @@
         preview = slot(now());
         if (!s.used.includes(preview.id)) meetingFor(preview.id);
         else p = "home";
+      }
+      if (p !== "mail") {
+        quoteId = null;
+        letterIntent = "";
       }
       page = p;
       render();
@@ -5998,13 +6057,112 @@ ${[
       if (!m.depth && !m.failure && m.topic === "plan") keys.unshift("report");
       return keys.map((k) => [k, choices[k]]);
     }
+    let quoteId = null,
+      letterIntent = "";
+    const messageId = (m) => m.uid || JSON.stringify([m.t, m.who, m.x]);
+    function quoteMessage(i) {
+      const m = s.mail[i];
+      quoteId = m ? messageId(m) : null;
+      letterIntent = "";
+      render();
+      ui("composeChoice")?.focus();
+      ui("composer")?.scrollIntoView({ block: "nearest" });
+    }
+    function composeOptions(m) {
+      return m?.ask && !m.reply && !m.contact
+        ? optionsFor(m)
+        : optionsFor({ topic: "plan" }).concat([
+            ["excuse", "事情がありました"],
+            ["protest", "納得できません"],
+          ]);
+    }
+    function composer(t) {
+      const m = quoteId
+        ? s.mail.find((a) => a.t <= t && messageId(a) === quoteId)
+        : null;
+      const target = m
+        ? '<div class="quoted"><span>↪ ' +
+          esc(m.who) +
+          "　" +
+          esc(m.x) +
+          '</span><button type="button" aria-label="引用をやめる" onclick="quoteMessage(-1)">×</button></div>'
+        : quoteId
+          ? '<div class="quoted">返信先が見つかりません。<button type="button" onclick="quoteMessage(-1)">戻る</button></div>'
+          : "<small>" + esc(senderFor(activeStaff())) + " に送る</small>";
+      return (
+        '<form id="composer" onsubmit="sendLetter(event)">' +
+        target +
+        '<select id="composeChoice" aria-label="送る内容" onchange="letterIntent=this.value" required><option value="">送る内容を選んでね</option>' +
+        composeOptions(m)
+          .map(
+            ([k, x]) =>
+              '<option value="' +
+              k +
+              '" ' +
+              (letterIntent === k ? "selected" : "") +
+              ">" +
+              esc(x) +
+              "</option>",
+          )
+          .join("") +
+        '</select><div class="row"><input id="letterText" data-draft="letter-text" placeholder="自分の言葉で書く（任意）" aria-label="自由入力" autocomplete="off" maxlength="100"><button class="primary" ' +
+        (quoteId && !m ? "disabled" : "") +
+        ">送信</button></div></form>"
+      );
+    }
+    function sendLetter(e) {
+      e.preventDefault();
+      if (
+        paused ||
+        pending ||
+        page !== "mail" ||
+        s.job ||
+        s.reflection ||
+        !s.bal ||
+        gate.open
+      )
+        return;
+      const t = now(),
+        source = quoteId
+          ? s.mail.find((m) => m.t <= t && messageId(m) === quoteId)
+          : null;
+      if (quoteId && !source) return;
+      const choice = composeOptions(source).find(
+        ([k]) => k === ui("composeChoice").value,
+      );
+      if (!choice) return;
+      const [key, label] = choice,
+        text = ui("letterText").value.trim() || label;
+      const answer = source?.ask && !source.reply && !source.contact;
+      const m = answer
+        ? source
+        : { agent: source?.agent || activeStaff(), quote: source?.x || "" };
+      if (!answer) (s.outbox ??= []).push(m);
+      else m.quoted = true;
+      ui("letterText").value = "";
+      quoteId = null;
+      letterIntent = "";
+      deliverReply(m, t, key, text);
+      ui("composer")?.scrollIntoView({ block: "end" });
+    }
+    function quoteLabel(x) {
+      return x ? '<small class="citation">↪ ' + esc(x) + "</small>" : "";
+    }
     function reply(i, n) {
       const m = s.mail[i],
         t = now();
       if (!m?.ask || m.reply || m.t > t || pending || paused) return;
       const [key, label] = optionsFor(m)[n];
+      deliverReply(
+        m,
+        t,
+        key,
+        document.getElementById("custom" + i)?.value.trim() || label,
+      );
+    }
+    function deliverReply(m, t, key, text) {
       m.choice = key;
-      m.reply = document.getElementById("custom" + i)?.value.trim() || label;
+      m.reply = text;
       m.sent = t;
       const id =
           s.team === "組織" && !s.returnDay
@@ -6246,6 +6404,7 @@ ${[
             esc(m.x) +
             "</div>" +
             choices +
+            btn("↪ 返信", "quoteMessage(" + i + ")", "quoteAction") +
             (m.eventKind === "monthly"
               ? btn(
                   "この月のレポートを見る",
@@ -6267,6 +6426,7 @@ ${[
           events.push([
             (m.sent || m.t) - (m.choice === "trade" ? 0.5 : 0),
             '<article class="mine"><div class="bubble">' +
+              quoteLabel(m.quoted ? m.x : "") +
               esc(m.reply) +
               "</div><small>" +
               (m.seenAt > t ? "送信済み" : "既読") +
@@ -6275,6 +6435,18 @@ ${[
               "</small></article>",
           ]);
       });
+      for (const m of s.outbox || [])
+        events.push([
+          m.sent,
+          '<article class="mine"><div class="bubble">' +
+            quoteLabel(m.quote) +
+            esc(m.reply) +
+            "</div><small>" +
+            (m.seenAt > t ? "送信済み" : "既読") +
+            "　" +
+            time(m.sent) +
+            "</small></article>",
+        ]);
       for (let [a, n, who, , status] of s.calls)
         if (a <= t)
           for (let k = 0; k < n; k++)
@@ -6318,7 +6490,8 @@ ${[
           .join("") +
         '</div><div class="writing" role="status">' +
         (typing ? esc(typing.who) + " が入力中 <span>● ● ●</span>" : "") +
-        "</div>"
+        "</div>" +
+        composer(t)
       );
     }
     function jump(i) {
@@ -6954,11 +7127,13 @@ ${[
           !s.job &&
           !s.reflection &&
           ["mail", "home", "events"].includes(page) &&
-          (s.mail.some((m) =>
-            [m.t, m.typing, m.seenAt, ...(m.edges || [])].some(
-              (a) => a > lastTick && a <= t,
-            ),
-          ) ||
+          ((page === "mail" &&
+            s.outbox?.some((m) => m.seenAt > lastTick && m.seenAt <= t)) ||
+            s.mail.some((m) =>
+              [m.t, m.typing, m.seenAt, ...(m.edges || [])].some(
+                (a) => a > lastTick && a <= t,
+              ),
+            ) ||
             s.calls.some(([a]) => a > lastTick && a <= t))) ||
         (s?.bal &&
           !s.job &&
