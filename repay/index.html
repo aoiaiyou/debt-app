@@ -1252,7 +1252,7 @@
       if (current.label.startsWith("長期休暇"))
         return "長期休暇中の予定はどうなってる？";
       if (current.label.startsWith("休日")) return "今日は休みだな。予定は？";
-      if ([4, 5, 7].includes(Math.floor(h / 2)))
+      if ([4, 5, 7].includes(+current.id.split("/")[1]))
         return current.loss + "の後はどうする？";
       if (h < 12) return "今日の" + student(s).lesson + "は何時までだ？";
       if (s.parttime === "あり" && h >= 16)
@@ -1664,6 +1664,30 @@
       ],
     };
     function calendarPage() {
+      if (s.sheetId)
+        return (
+          box(
+            "<h2>学校の予定</h2><p>長期休暇　" +
+              esc(s.from || "—") +
+              " 〜 " +
+              esc(s.until || "—") +
+              "</p>" +
+              (s.plans || [])
+                .map(
+                  (x) =>
+                    "<p>" +
+                    esc(x.title) +
+                    "　" +
+                    esc(x.kind) +
+                    "<br>" +
+                    esc(x.begin) +
+                    " 〜 " +
+                    esc(x.end) +
+                    "</p>",
+                )
+                .join(""),
+          ) + bookLink()
+        );
       const today = isoDay(s.day);
       return (
         home +
@@ -1984,7 +2008,10 @@
             "</div><hr><small>その日の利息を返せたら達成。枠線は今日だよ。</small>",
         ) +
         btn("今月に戻る", "monthOffset=0;render()") +
-        btn("✦ 学校行事・試験の登録", "go('plans')") +
+        btn(
+          s.sheetId ? "✦ 学校行事・試験の予定" : "✦ 学校行事・試験の登録",
+          "go('plans')",
+        ) +
         btn("出来事の記録", "go('events')")
       );
     }
@@ -2078,7 +2105,12 @@ ${[
           "反省文",
           s.letters?.length ? count(s.letters) : "標準の文面",
         ],
-        ["csv", "📂", "候補の管理", "スプレッドシート・CSV"],
+        [
+          "csv",
+          "📂",
+          "シート・候補の管理",
+          s.sheetId ? "設定と候補を更新" : "スプレッドシート・CSV",
+        ],
         ["data", "☁️", "データ管理", cloud ? "同期中" : "端末に保存"],
       ];
       return (
@@ -2143,6 +2175,10 @@ ${[
       </form></section>`;
     }
     function preferences() {
+      if (s.sheetId && category === "school")
+        return backSettings + calendarPage();
+      if (s.sheetId && !["data", "csv"].includes(category))
+        return linkedSettings();
       const form = (fields, link = "") =>
         backSettings +
         box(
@@ -2314,6 +2350,286 @@ ${[
       メッセージ: ["性格", "場面", "本文"],
       減額理由: ["種類", "理由"],
     };
+    const settingsFields = {
+        基本設定: [
+          ["名前", "borrower", 80],
+          ["学校", "school", "大学 短大 専門学校 高校 中学校"],
+          ["学年", "grade", "1年生 2年生 3年生 4年生 5年生 6年生"],
+          ["年齢", "age", [12, 120]],
+          ["専攻", "major", 24],
+          ["授業の呼び方", "lesson", "自動 講義 授業 実習 演習"],
+          ["時限の呼び方", "unit", "自動 限 時限 時間目 コマ目"],
+          ["暮らし", "living", "未設定 一人暮らし 実家暮らし 寮生活"],
+          ["アルバイト", "parttime", "未設定 あり なし"],
+          ["休暇開始", "from", "date"],
+          ["休暇終了", "until", "date"],
+        ],
+        担当者: [
+          ["呼び名", "nickname", 24],
+          ["管理体制", "team", "個人 組織"],
+          ["担当Aの名前", "lead", 24],
+          [
+            "担当Aの性格",
+            "leadKind",
+            "事務的 偽善的 冷酷 執念深い 嫌味 気分屋 無関心 高圧的",
+          ],
+          ["担当Bの名前", "deputy", 24],
+          [
+            "担当Bの性格",
+            "deputyKind",
+            "事務的 偽善的 冷酷 執念深い 嫌味 気分屋 無関心 高圧的",
+          ],
+        ],
+        契約設定: [
+          ["初期借入額（円）", "debt", [1, 99999999]],
+          ["日利（％）", "rate", [0, 10]],
+          ["借入理由", "why", 40],
+          ["借主の住所", "borrowAddr", 80],
+          ["貸主の名前", "lender", 80],
+          ["貸主の住所", "lendAddr", 80],
+        ],
+        お仕事設定: [
+          ["基本報酬（円）", "base", [100, 9999999]],
+          ["好みの変動幅（±％）", "spread", [0, 100]],
+          ["時間帯の開始時刻", "slots", "slots"],
+        ],
+        連絡設定: [
+          ["定時連絡1", "time0", "time"],
+          ["定時連絡2", "time1", "time"],
+          ["定時連絡3", "time2", "time"],
+          ["着信音", "tone", "オン オフ"],
+          ["着信の振動", "buzz", "オン オフ"],
+        ],
+      },
+      listHeaders = {
+        大切なもの: ["品名", "評価額（円）", "先に手放す品名"],
+        取引材料: ["材料名", "相対値"],
+        オプション: ["名前", "追加報酬（円）", "前提の名前"],
+        学校行事: ["行事名", "開始日", "終了日（任意）", "種類"],
+      };
+    const settingHeaders = Object.fromEntries(
+      Object.keys(settingsFields).map((k) => [
+        k,
+        ["項目", "設定値（空欄は現状維持）", "入力ガイド"],
+      ]),
+    );
+    const bookHeaders = { ...sheetSchema, ...settingHeaders, ...listHeaders };
+    let stagedBook = null;
+    function bookConfig(data, current) {
+      const f = {},
+        prepared = {},
+        dateOK = (x) =>
+          /^\d{4}-\d\d-\d\d$/.test(x) &&
+          Number.isFinite(Date.parse(x)) &&
+          new Date(x).toISOString().startsWith(x);
+      let where = "";
+      const check = (valid, why = "入力内容") => {
+        if (!valid) throw Error(where + "　" + why + "を確認してください。");
+      };
+      const integer = (x, min, max) => {
+        check(
+          /^\d+$/.test(x) && +x >= min && +x <= max,
+          min + "〜" + max + "の整数",
+        );
+        return +x;
+      };
+      for (const [i, [tab, h]] of Object.entries(bookHeaders).entries()) {
+        if (sheetSchema[tab]) continue;
+        where = tab;
+        const [header, ...rows] = data.valueRanges[i]?.values || [];
+        check(JSON.stringify(header) === JSON.stringify(h), "見出し");
+        const seen = new Set();
+        for (const [j, row] of rows.entries()) {
+          where = tab + " " + (j + 2) + "行目";
+          const [a, b, c, d] = h.map((_, n) => String(row[n] ?? "").trim());
+          if (!a && !b && !c && !d) continue;
+          check(a && !seen.has(a), "名前の空欄・重複");
+          seen.add(a);
+          if (settingsFields[tab]) {
+            const field = settingsFields[tab].find((x) => x[0] === a);
+            check(field, "項目名");
+            if (!b) continue;
+            const [, key, t] = field;
+            if (typeof t === "number") check(b.length <= t, t + "文字以内の値");
+            else if (key === "rate")
+              check(/^\d+(\.\d{1,2})?$/.test(b) && +b <= 10, "日利");
+            else if (Array.isArray(t)) integer(b, ...t);
+            else if (t === "date")
+              check(b === "なし" || dateOK(b), "YYYY-MM-DD形式の日付");
+            else if (t === "time")
+              check(/^([01]?\d|2[0-3]):[0-5]\d$/.test(b), "時刻");
+            else if (t === "slots") {
+              const slots = b
+                .split(/[,、]/)
+                .map((x) => integer(x.trim(), 0, 23));
+              check(
+                slots.length === 12 &&
+                  slots.every((n, i) => (i ? n > slots[i - 1] : n === 0)),
+                "0時から昇順の12枠",
+              );
+              f.slots = slots;
+              continue;
+            } else check(t.split(" ").includes(b), "選択肢");
+            f[key] =
+              t === "date" && b === "なし"
+                ? ""
+                : t === "time"
+                  ? b.padStart(5, "0")
+                  : ["tone", "buzz"].includes(key)
+                    ? b === "オン"
+                      ? "on"
+                      : "off"
+                    : b;
+          } else {
+            const key = {
+              大切なもの: "items",
+              オプション: "options",
+              学校行事: "plans",
+              取引材料: "materials",
+            }[tab];
+            const arr = (f[key] ??= structuredClone(current[key] || []));
+            const nameKey =
+              key === "plans" ? "title" : key === "materials" ? "name" : "x";
+            const old = arr.filter((x) => x[nameKey] === a);
+            check(old.length <= 1, "既存の同名項目");
+            const item = old[0] || { [nameKey]: a };
+            check(
+              a.length <= (key === "plans" ? 60 : key === "options" ? 40 : 32),
+              "名前の長さ",
+            );
+            if ((key === "plans" || key === "materials") && b === "削除") {
+              if (old.length) arr.splice(arr.indexOf(item), 1);
+              continue;
+            }
+            if (key === "plans") {
+              check(
+                dateOK(b) &&
+                  (!c || (dateOK(c) && c >= b)) &&
+                  Object.hasOwn(planComments, d),
+                "期間と種類",
+              );
+              Object.assign(item, {
+                begin: b,
+                end: c || b,
+                kind: d,
+                created: item.created ?? now(),
+              });
+            } else if (key === "materials") item.weight = integer(b, 1, 10000);
+            else {
+              const opt = key === "options";
+              item.n = integer(b, opt ? 0 : 2, opt ? 9999999 : 10000000);
+              if (opt) item.on ??= false;
+              (prepared[key] ??= []).push([item, c, where]);
+            }
+            if (!old.length) arr.push(item);
+          }
+        }
+      }
+      for (const [key, edits] of Object.entries(prepared)) {
+        const arr = f[key];
+        for (const [item, parent, loc] of edits) {
+          where = loc;
+          const index = parent ? arr.findIndex((x) => x.x === parent) : null;
+          check(
+            index !== -1 &&
+              (!parent || arr.filter((x) => x.x === parent).length === 1),
+            "前提の名前",
+          );
+          if (item.on || item.lost)
+            check((item.parent ?? null) === index, "確定済みの前提");
+          item.parent = index;
+        }
+        for (const item of arr) {
+          let x = item;
+          const path = new Set();
+          while (x) {
+            check(!path.has(x), "前提の循環");
+            path.add(x);
+            x = arr[x.parent];
+          }
+        }
+      }
+      where = "基本設定";
+      const v = { school: "大学", grade: "1年生", age: "20", ...current, ...f };
+      const min = { 中学校: 12, 高校: 15 }[v.school];
+      const age = min + parseInt(v.grade) - 1;
+      check(
+        min
+          ? parseInt(v.grade) <= 3 && v.age >= age && v.age <= age + 1
+          : +v.age >= 18,
+        "学校・年齢・学年",
+      );
+      check(
+        (!v.from && !v.until) || (v.from && v.until && v.from <= v.until),
+        "休暇の開始・終了",
+      );
+      if ([0, 1, 2].some((i) => f["time" + i])) {
+        f.times = (current.times || defaultTimes)
+          .map((x, i) => f["time" + i] || x)
+          .sort();
+        check(new Set(f.times).size === 3, "定時連絡の重複");
+        for (let i = 0; i < 3; i++) delete f["time" + i];
+      }
+      if (current.bal != null) delete f.debt;
+      return f;
+    }
+    function applyBook(target, f) {
+      const { leadKind, deputyKind, ...values } = f;
+      Object.assign(target, values);
+      if (leadKind) target.people.lead.kind = leadKind;
+      if (deputyKind) target.people.deputy.kind = deputyKind;
+    }
+    function linkedSettings() {
+      const tab = {
+        me: "基本設定",
+        contract: "契約設定",
+        staff: "担当者",
+        work: "お仕事設定",
+        contact: "連絡設定",
+      }[category];
+      let lines = [];
+      if (tab)
+        lines = settingsFields[tab].map(([label, k]) => {
+          let value = s[k] ?? "";
+          if (k.startsWith("time")) value = s.times[+k.at(-1)];
+          if (k === "nickname") value = alias();
+          if (k === "lead" || k === "deputy")
+            value = staffName(k) + (activeStaff() === k ? "（主担当）" : "");
+          if (k.endsWith("Kind")) value = s.people[k.slice(0, -4)].kind;
+          if (k === "slots")
+            value = (
+              s.slots || Array.from({ length: 12 }, (_, i) => 2 * i)
+            ).join(", ");
+          if (k === "buzz" || k === "tone")
+            value = value === "on" ? "オン" : "オフ";
+          return label + "　" + (value || "—");
+        });
+      if (category === "trade")
+        lines = s.materials.map((x) => x.name + "　相対値 " + x.weight);
+      if (category === "letters")
+        lines = groupRows("反省文").map(([title, body]) => title + "\n" + body);
+      return (
+        backSettings +
+        box(
+          "<h2>" +
+            (tab || { trade: "取引材料", letters: "反省文" }[category]) +
+            "</h2>" +
+            (lines
+              .map((x) => '<p style="white-space:pre-wrap">' + esc(x) + "</p>")
+              .join("") || "未登録"),
+        ) +
+        (category === "work" ? btn("オプション", "go('options')") : "") +
+        bookLink()
+      );
+    }
+    function bookLink() {
+      return box(
+        '<a target="_blank" rel="noopener noreferrer" href="https://docs.google.com/spreadsheets/d/' +
+          encodeURIComponent(s.sheetId) +
+          '/edit">シートを開いて編集</a><p>編集後は「シートから更新」を押してね。</p>' +
+          btn("シートの管理", "sectionFor(\'csv\')"),
+      );
+    }
     function sheetPanel() {
       if (!cloud)
         return box(
@@ -2322,17 +2638,22 @@ ${[
       return box(
         '<h2>Google スプレッドシート</h2><label>候補一覧のURL<input type="url" id="sheetUrl" placeholder="https://docs.google.com/spreadsheets/…" value="' +
           esc(
-            s.sheetId
+            s?.sheetId
               ? "https://docs.google.com/spreadsheets/d/" + s.sheetId + "/edit"
               : "",
           ) +
-          '"></label><p>11タブの内容で全候補を置き換えます。今の候補を残すには先に下のCSVを保存してね。シートには書き込みません。</p>' +
+          '"></label><p>20タブの設定と候補を反映します。全候補が置き換わるので、必要なら先にCSVを保存してね。連携中の編集はシートから。設定値の空欄は今のまま、一覧は同名を更新・新しい名前を追加します。行を消しても登録は残ります。取引材料と学校行事を消す場合は、名前を残してB列に「削除」と入力してね。初期借入額は新規申込時のみ使います。</p>' +
           btn(
-            s.sheetId ? "シートから更新" : "接続して読み込む",
+            s?.sheetId ? "シートから更新" : "接続して読み込む",
             "loadSheet()",
             "primary",
           ) +
-          (s.sheetId ? btn("候補を残して連携解除", "unlinkSheet()") : "") +
+          (s?.sheetId
+            ? '<a target="_blank" rel="noopener noreferrer" href="https://docs.google.com/spreadsheets/d/' +
+              encodeURIComponent(s.sheetId) +
+              '/edit">シートを開いて編集</a>' +
+              btn("設定と候補を残して連携解除", "unlinkSheet()")
+            : "") +
           '<small>編集後は更新を押してね。Googleの読み取り許可が必要です。</small><p role="status" id="sheetStatus"></p>',
       );
     }
@@ -2408,7 +2729,7 @@ ${[
         if (!token) throw Error("Googleの読み取りを許可してください。");
         status.textContent = "候補を確認中…";
         const q = new URLSearchParams();
-        for (const [tab, h] of Object.entries(sheetSchema))
+        for (const [tab, h] of Object.entries(bookHeaders))
           q.append(
             "ranges",
             "'" + tab + "'!A:" + String.fromCharCode(64 + h.length),
@@ -2436,7 +2757,7 @@ ${[
           }
           throw Error(
             response.status === 400
-              ? "11タブの名前を確認してください。"
+              ? "20タブの名前を確認してください。"
               : "シートのURLとログイン中のアカウント、読み取り許可を確認してください。",
           );
         }
@@ -2452,7 +2773,26 @@ ${[
         const catalog = Object.fromEntries(groups),
           letters = catalog["反省文"].map(([title, body]) => ({ title, body }));
         delete catalog["反省文"];
-        const next = { ...s, sheetId: id, catalog, letters };
+        const f = bookConfig(data, s || {});
+        const book = { ...f, sheetId: id, catalog, letters };
+        if (!s) {
+          if (new Blob([JSON.stringify(book)]).size > 900000)
+            throw Error("候補を減らしてください。");
+          stagedBook = { session, book };
+          const form = document.querySelector(".loan form");
+          for (const field of form.elements)
+            if (field.name) {
+              field.readOnly = !!book[field.name];
+              if (field.readOnly) field.value = book[field.name];
+            }
+          status.textContent = "設定を読み込みました。申込書をご確認ください。";
+          return;
+        }
+        const next = structuredClone(s);
+        applyBook(next, book);
+        if (f.times && String(f.times) !== String(s.times))
+          next.nextContact = nextContact(now(), f.times);
+
         if (new Blob([JSON.stringify(next)]).size > 950000)
           throw Error("保存容量が足りません。候補を減らしてください。");
         s = next;
@@ -2471,6 +2811,29 @@ ${[
     }
     function csvPanel() {
       stagedCSV = null;
+      if (s.sheetId)
+        return (
+          backSettings +
+          sheetPanel() +
+          box(
+            btn("現在の候補を保存", "exportCSV(false)") +
+              '<select hidden id="csvGroup"><option value=""></option></select>' +
+              Object.keys(standards())
+                .map(
+                  (k) =>
+                    "<details><summary>" +
+                    esc(k) +
+                    " ・ " +
+                    groupRows(k).length +
+                    "件</summary>" +
+                    groupRows(k)
+                      .map((row) => "<p>" + esc(row.join("　")) + "</p>")
+                      .join("") +
+                    "</details>",
+                )
+                .join(""),
+          )
+        );
       return (
         backSettings +
         sheetPanel() +
@@ -3043,10 +3406,10 @@ ${[
         "</details>"
       );
     }
-    function nextContact(t) {
+    function nextContact(t, times = s.times) {
       const start = D(t) * day - 9 * hour;
       return Math.min(
-        ...s.times.map((v) => {
+        ...times.map((v) => {
           const [h, m] = v.split(":").map(Number);
           const a = start + h * hour + m * 60000;
           return a > t ? a : a + day;
@@ -3248,6 +3611,10 @@ ${[
       return true;
     }
     function itemCondition(i) {
+      if (s.sheetId)
+        return s.items[i].parent == null
+          ? ""
+          : "<p>前提　" + esc(s.items[s.items[i].parent].x) + "</p>";
       const a = s.items[i];
       if (a.lost || s.items.length < 2) return "";
       return (
@@ -3344,9 +3711,11 @@ ${[
                       : "<p>前提が未達です</p>"),
               )
               .join("") +
-            '<hr><form onsubmit="addOption(event)"><label>追加内容<input name="title" placeholder="例　追加の資料作成" maxlength="40" required></label><label>追加報酬（円）<input type="number" name="price" min="0" max="9999999" required></label><label>前提になるオプション<select name="parent">' +
-            parentList(s.options) +
-            '</select></label><button class="primary">登録する</button></form>',
+            (s.sheetId
+              ? bookLink()
+              : '<hr><form onsubmit="addOption(event)"><label>追加内容<input name="title" placeholder="例　追加の資料作成" maxlength="40" required></label><label>追加報酬（円）<input type="number" name="price" min="0" max="9999999" required></label><label>前提になるオプション<select name="parent">' +
+                parentList(s.options) +
+                '</select></label><button class="primary">登録する</button></form>'),
         )
       );
     }
@@ -3368,16 +3737,27 @@ ${[
     function clientOptions() {
       const chosen = new Set(),
         list = [];
-      s.options.forEach((a, i) => {
-        if (
-          a.on &&
-          (a.parent == null || chosen.has(a.parent)) &&
-          rand(100) < (a.parent == null ? 40 : 60)
-        ) {
-          chosen.add(i);
-          list.push({ x: a.x, n: a.n });
+      const depth = (a) => {
+        let n = 0;
+        while (a?.parent != null && n < s.options.length) {
+          a = s.options[a.parent];
+          n++;
         }
-      });
+        return n;
+      };
+      s.options
+        .map((a, i) => ({ a, i, level: depth(a) }))
+        .sort((a, b) => a.level - b.level)
+        .forEach(({ a, i }) => {
+          if (
+            a.on &&
+            (a.parent == null || chosen.has(a.parent)) &&
+            rand(100) < (a.parent == null ? 40 : 60)
+          ) {
+            chosen.add(i);
+            list.push({ x: a.x, n: a.n });
+          }
+        });
       return list;
     }
     function optionOffers(m, i) {
@@ -3462,6 +3842,11 @@ ${[
       s.contacts ??= [];
       if (fresh || f.times) s.nextContact = nextContact(t);
       ensurePeople();
+      if (fresh && stagedBook && cloud === stagedBook.session) {
+        applyBook(s, stagedBook.book);
+        s.nextContact = nextContact(t);
+        stagedBook = null;
+      }
       if (fresh) {
         interest(t);
         msg(
@@ -4217,7 +4602,7 @@ ${[
     function slot(t) {
       let str = date(t),
         h = +str.slice(11, 13),
-        k = Math.floor(h / 2),
+        k = s.slots ? s.slots.findLastIndex((x) => x <= h) : Math.floor(h / 2),
         vac =
           s.from && str.slice(0, 10) >= s.from && str.slice(0, 10) <= s.until;
       let off =
@@ -4228,9 +4613,9 @@ ${[
         label:
           (vac ? "長期休暇" : off ? "休日" : "平日") +
           " " +
-          k * 2 +
+          (s.slots?.[k] ?? k * 2) +
           "時〜" +
-          (k + 1) * 2 +
+          (s.slots?.[k + 1] ?? (k + 1) * 2) +
           "時",
         loss:
           planLoss(D(t), k) ??
@@ -5112,7 +5497,10 @@ ${[
     }
     function view() {
       let t = now();
-      if (!s) return setup();
+      if (!s) {
+        stagedBook = null;
+        return setup() + (cloud ? sheetPanel() : "");
+      }
       if (!s.bal)
         return box("<h2>おめでとう</h2>") + btn("最初から", "reset()");
       let j = s.job;
@@ -5138,9 +5526,12 @@ ${[
           home +
           backSettings +
           box(
-            '<h2>大切なもの</h2><form onsubmit="add(event)"><input name="item" placeholder="品名（例　腕時計）" maxlength="32" required><input name="value" type="number" min="2" max="10000000" placeholder="評価額（円）" required><label>先に手放すもの<select name="parent">' +
-              parentList(s.items) +
-              "</select></label><button>登録する</button></form>" +
+            "<h2>大切なもの</h2>" +
+              (s.sheetId
+                ? bookLink()
+                : '<form onsubmit="add(event)"><input name="item" placeholder="品名（例　腕時計）" maxlength="32" required><input name="value" type="number" min="2" max="10000000" placeholder="評価額（円）" required><label>先に手放すもの<select name="parent">' +
+                  parentList(s.items) +
+                  "</select></label><button>登録する</button></form>") +
               s.items
                 .map(
                   (a, i) =>
