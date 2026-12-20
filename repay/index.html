@@ -2061,8 +2061,8 @@
     function schoolLine(t) {
       const current = slot(t),
         h = +date(t).slice(11, 13);
-      if (current.label.startsWith("長期休暇"))
-        return "長期休暇中の予定はどうなってる？";
+      const vacation = vacationOn(D(t));
+      if (vacation) return vacationLabel(vacation) + "中の予定はどうなってる？";
       if (current.label.startsWith("休日")) return "今日は休みだな。予定は？";
       if ([4, 5, 7].includes(+current.id.split("/")[1]))
         return current.loss + "の後はどうする？";
@@ -2388,6 +2388,74 @@
         ? "契約見直し　" + isoDay(s.strictUntil) + "まで罰金の加算期間中。"
         : "";
     }
+    const vacations = {
+      夏休み: [
+        "夏の朝の散歩",
+        "夏休みの課題",
+        "夏休みの昼食",
+        "友達との外出",
+        "夕涼み",
+        "夏祭りの時間",
+      ],
+      冬休み: [
+        "冬の朝寝坊",
+        "年末年始の支度",
+        "家族との昼食",
+        "冬休みの買い物",
+        "暖かい部屋での休憩",
+        "冬の団らん",
+      ],
+      春休み: [
+        "春の朝の散歩",
+        "新学期の準備",
+        "春休みの昼食",
+        "お花見の予定",
+        "新学期の買い物",
+        "友達との夕食",
+      ],
+      臨時休校: [
+        "朝の自由時間",
+        "自宅学習",
+        "家での昼食",
+        "午後の読書",
+        "自宅での休憩",
+        "翌日の支度",
+      ],
+    };
+    const isVacation = (p) =>
+      p.kind === "休校・長期休暇" || Object.hasOwn(vacations, p.kind);
+    const vacationLabel = (p) =>
+      p.kind === "休校・長期休暇" ? "長期休暇" : p.kind;
+    function vacationOn(d) {
+      const all = plansOn(d).filter(isVacation);
+      return (
+        all.find((p) => p.kind === "臨時休校") ??
+        all.find((p) => p.kind !== "休校・長期休暇") ??
+        all[0]
+      );
+    }
+    function migrateVacation(state) {
+      if (!state?.from || !state.until) return false;
+      const begin = state.from,
+        end = state.until,
+        plans = (state.plans ??= []);
+      if (
+        !plans.some((p) => isVacation(p) && p.begin === begin && p.end === end)
+      ) {
+        let title = "長期休暇 " + begin;
+        while (plans.some((p) => p.title === title)) title += "*";
+        plans.push({
+          title,
+          begin,
+          end,
+          kind: "休校・長期休暇",
+          created: now(),
+        });
+      }
+      delete state.from;
+      delete state.until;
+      return true;
+    }
     const planComments = {
       学校行事: [
         "みんなの予定表には載ってない用事が一つあるな。",
@@ -2464,6 +2532,26 @@
         "式が終わったら明細を確認しておけ。",
         "記念の日にも利息は一日分だ。",
       ],
+      夏休み: [
+        "夏休みの予定は決まったか？",
+        "夏の課題はどこまで進んだ？",
+        "夏休み、今日は出かけるのか？",
+      ],
+      冬休み: [
+        "冬休みの予定を確認しとけ。",
+        "年末年始はどう過ごす？",
+        "冬休みの課題は済んだか？",
+      ],
+      春休み: [
+        "新学期の準備は進んでるか？",
+        "春休みの予定、もう決めたか？",
+        "春休み明けの予定も確認しとけ。",
+      ],
+      臨時休校: [
+        "急な休みか。今日の予定は？",
+        "休校の連絡は確認したか？",
+        "休校明けの予定も確認しとけ。",
+      ],
       "休校・長期休暇": [
         "学校が休みでも帳簿は休まない。",
         "休みの日数だけ、明細にも行が増えるぞ。",
@@ -2479,11 +2567,7 @@
       if (s.sheetId)
         return (
           box(
-            "<h2>学校の予定</h2><p>長期休暇　" +
-              esc(s.from || "—") +
-              " 〜 " +
-              esc(s.until || "—") +
-              "</p>" +
+            "<h2>学校の予定</h2><p>休暇も「学校行事」に登録してね♡</p>" +
               (s.plans || [])
                 .map(
                   (x) =>
@@ -2503,7 +2587,7 @@
       const today = isoDay(s.day);
       return (
         home +
-        box(`<h2>学校の予定</h2><small>日本時間で登録してね。予定を一緒に確認しようね♡</small>
+        box(`<h2>学校の予定</h2><small>休暇もここで登録できるよ♡ 日付は日本時間で入力してね。</small>
 <form id="planForm" onsubmit="addPlan(event)">
 <label>行事名<input name="title" required maxlength="60" placeholder="例：秋のキャンパス祭"></label>
 <label>日付（開始日）<input name="begin" required type="date" value="${today}"></label>
@@ -3220,14 +3304,7 @@ ${[
               studentForm(),
           );
         case "school":
-          return form(
-            '<h2>長期休暇</h2><label>開始<input type="date" name="from" value="' +
-              (s.from || "") +
-              '"></label><label>終了<input type="date" name="until" value="' +
-              (s.until || "") +
-              '"></label>',
-            btn("学校行事の登録・編集", "go('plans')"),
-          );
+          return backSettings + calendarPage();
         case "contract":
           return form(
             "<h2>ご契約</h2><p>借入額 " +
@@ -3951,6 +4028,7 @@ ${[
     function applyBook(target, f) {
       const { leadKind, deputyKind, ...values } = f;
       Object.assign(target, values);
+      migrateVacation(target);
       if (leadKind) target.people.lead.kind = leadKind;
       if (deputyKind) target.people.deputy.kind = deputyKind;
     }
@@ -3964,21 +4042,23 @@ ${[
       }[category];
       let lines = [];
       if (tab)
-        lines = settingsFields[tab].map(([label, k]) => {
-          let value = s[k] ?? "";
-          if (k.startsWith("time")) value = s.times[+k.at(-1)];
-          if (k === "nickname") value = alias();
-          if (k === "lead" || k === "deputy")
-            value = staffName(k) + (activeStaff() === k ? "（主担当）" : "");
-          if (k.endsWith("Kind")) value = s.people[k.slice(0, -4)].kind;
-          if (k === "slots")
-            value = (
-              s.slots || Array.from({ length: 12 }, (_, i) => 2 * i)
-            ).join(", ");
-          if (k === "buzz" || k === "tone")
-            value = value === "on" ? "オン" : "オフ";
-          return label + "　" + (value || "—");
-        });
+        lines = settingsFields[tab]
+          .filter(([, key]) => !["from", "until"].includes(key))
+          .map(([label, k]) => {
+            let value = s[k] ?? "";
+            if (k.startsWith("time")) value = s.times[+k.at(-1)];
+            if (k === "nickname") value = alias();
+            if (k === "lead" || k === "deputy")
+              value = staffName(k) + (activeStaff() === k ? "（主担当）" : "");
+            if (k.endsWith("Kind")) value = s.people[k.slice(0, -4)].kind;
+            if (k === "slots")
+              value = (
+                s.slots || Array.from({ length: 12 }, (_, i) => 2 * i)
+              ).join(", ");
+            if (k === "buzz" || k === "tone")
+              value = value === "on" ? "オン" : "オフ";
+            return label + "　" + (value || "—");
+          });
       if (category === "trade")
         lines = s.materials.map((x) => x.name + "　相対値 " + x.weight);
       if (category === "letters")
@@ -5939,6 +6019,7 @@ ${[
     function advance(t) {
       if (!s?.bal) return;
       let changed = ensurePeople();
+      if (migrateVacation(s)) changed = true;
       if (!s.times) {
         s.times = defaultTimes.slice();
         s.contacts = [];
@@ -6231,8 +6312,12 @@ ${[
     };
     function planLoss(d, k) {
       if (k < 4 || k > 9) return;
-      const plans = plansOn(d);
-      if (!plans.length) return;
+      const plans = plansOn(d).filter((p) => !isVacation(p));
+      if (!plans.length) {
+        const v = vacationOn(d);
+        if (!v) return;
+        return (vacations[v.kind] ?? planLosses[v.kind])[k - 4];
+      }
       const p = plans[(k - 4) % plans.length];
       const row = planLosses[p.kind];
       if (!row) return;
@@ -6257,15 +6342,14 @@ ${[
       let str = date(t),
         h = +str.slice(11, 13),
         k = s.slots ? s.slots.findLastIndex((x) => x <= h) : Math.floor(h / 2),
-        vac =
-          s.from && str.slice(0, 10) >= s.from && str.slice(0, 10) <= s.until;
+        vac = vacationOn(D(t));
       let off =
         [0, 6].includes(new Date(t + 9 * hour).getUTCDay()) ||
         holidays.includes(str.slice(0, 10));
       return {
         id: D(t) + "/" + k,
         label:
-          (vac ? "長期休暇" : off ? "休日" : "平日") +
+          (vac ? vacationLabel(vac) : off ? "休日" : "平日") +
           " " +
           (s.slots?.[k] ?? k * 2) +
           "時〜" +
@@ -7431,6 +7515,7 @@ ${[
       }
     }
     function render() {
+      migrateVacation(s);
       stampToday();
       const forms = [...app.querySelectorAll("form[data-contact]")].map((f) => [
         f.dataset.contact,
