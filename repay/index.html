@@ -534,9 +534,47 @@
     .thread button {
       overflow-wrap: anywhere;
     }
+    .brand {
+      background: none;
+      color: inherit;
+      box-shadow: none;
+      border: 0;
+      font: inherit;
+      font-weight: bold;
+      width: auto;
+      margin: 0;
+      padding: 4px 10px;
+    }
+    textarea {
+      width: 100%;
+      box-sizing: border-box;
+      font: inherit;
+      padding: 12px;
+      border: 1px solid #f2aec4;
+      border-radius: 12px;
+    }
+    .copy {
+      line-height: 1.9;
+      text-align: left;
+      background: #fff3f6;
+      border-radius: 16px;
+      padding: 14px;
+    }
+    section {
+      overflow-wrap: anywhere;
+    }
   </style>
   <main>
-    <header>りぺい♡<small>✦　体験版　✦</small></header>
+    <header>
+      <button
+        class="brand"
+        onclick="
+          if (s && !paused && !pending && !s.job && !s.reflection) go('home');
+        "
+      >
+        りぺい♡</button
+      ><small>今日も一歩ずつ♡</small>
+    </header>
     <div style="text-align: center">
       <small id="syncState" role="status">このブラウザに保存</small>
       <button id="syncButton" onclick="cloudSettings()">クラウドセーブ</button>
@@ -574,8 +612,7 @@
     </section>
     <div id="app"></div>
     <footer>
-      架空の返済ゲーム · <span id="memoInfo">端末内に保存</span
-      ><br />日本時間で進行します
+      <span id="memoInfo">端末内に保存</span><br />日本時間で進行します
     </footer>
   </main>
   <script>
@@ -780,6 +817,7 @@
             snap = await F.getDocFromServer(ref);
             const state = snap.data();
             offset = state.clock.toMillis() - Date.now();
+            lastPhoneTick = lastTick = now();
             s = decodeCloud(state);
             localStorage.setItem(cloudKey, JSON.stringify(cfg));
             cloud = { F, db, ref, rev: state.rev, logout };
@@ -1124,7 +1162,7 @@
     }
     function partyForm() {
       return (
-        "<hr><h2>お約束の登場人物</h2><p>借主は学生。貸主は反社会的勢力が運営する闇金です。</p><small>ゲーム用の架空の名前と住所を使ってね。実在の個人情報は入力しないでください。</small>" +
+        "<hr><h2>借用書の記入欄</h2><p>借主と貸主の情報を記入してね。</p><small>架空の名前と住所を使ってね。実在の個人情報は入力しないでください。</small>" +
         parties
           .map(
             ([key, label, value]) =>
@@ -1269,7 +1307,7 @@
                   : base + i + 1) +
                 "</div>",
             ).join("") +
-            "</div><hr><small>日本時間で1日1個。ランクアップで変わるのは称号だけだよ。</small>",
+            "</div><hr><small>明日もスタンプを集めようね♡</small>",
         )
       );
     }
@@ -1432,7 +1470,7 @@
       const today = isoDay(s.day);
       return (
         home +
-        box(`<h2>学校の予定</h2><small>日本時間で登録してね。行事名は表示専用。種類に合わせて「失うもの」とおてがみが変わるよ。</small>
+        box(`<h2>学校の予定</h2><small>日本時間で登録してね。予定を一緒に確認しようね♡</small>
 <form id="planForm" onsubmit="addPlan(event)">
 <label>行事名<input name="title" required maxlength="60" placeholder="例：秋のキャンパス祭"></label>
 <label>日付（開始日）<input name="begin" required type="date" value="${today}"></label>
@@ -1864,6 +1902,7 @@ ${[
             studentForm() +
             staffForm() +
             partyForm() +
+            dailySettings() +
             tradeSettings() +
             '<button class="primary">' +
             (s ? "保存する" : "はじめる ♡") +
@@ -2040,8 +2079,12 @@ ${[
       return (
         "<hr><b>" +
         esc(d.title) +
-        "</b><p>成立すると今日の分を消費します。</p>" +
-        (items || "せっていで取引材料を登録してください。") +
+        "</b><p>成立すると材料は本日分を消費し、オプションは永久に有効になります。</p>" +
+        optionOffers(m, i) +
+        (items ||
+          (optionOffers(m, i)
+            ? ""
+            : "せっていで取引材料を登録してください。")) +
         btn("交渉を終える", "offer(" + i + ",-1)")
       );
     }
@@ -2053,7 +2096,21 @@ ${[
         p = s.people[m.agent],
         last = s.mail.find((x) => x.uid === d.last);
       if (!d.open || !last || last.t > t || last.reply) return;
-      const a = s.materials?.[k];
+      const option = k <= -2 ? s.options[-k - 2] : null;
+      if (
+        option &&
+        (!availableOption(option) ||
+          d.named ||
+          !confirm(
+            "取引が成立すると「" +
+              option.x +
+              "」を解除できません。提示しますか？",
+          ))
+      )
+        return;
+      const a = option
+        ? { name: "追加：" + option.x, weight: 1 }
+        : s.materials?.[k];
       let own = "交渉を終えます",
         text = "条件はそのままだ。";
       d.closed = true;
@@ -2075,17 +2132,22 @@ ${[
         );
         const value =
           a.weight * (1 + (((hash % 201) - 100) * s.spread) / 10000);
-        const mean =
-          s.materials.reduce((v, x) => v + x.weight, 0) / s.materials.length;
+        const mean = option
+          ? 1
+          : s.materials.reduce((v, x) => v + x.weight, 0) / s.materials.length;
         const bored = p.previousTrade === a.name && rand(3) !== 0;
-        const refuse =
-          !d.named &&
-          (bored || value * 100 < mean * d.difficulty || rand(20) < mood(p, t));
+        const refuse = option
+          ? rand(20) < mood(p, t)
+          : !d.named &&
+            (bored ||
+              value * 100 < mean * d.difficulty ||
+              rand(20) < mood(p, t));
         if (refuse) {
           d.closed =
-            !s.materials.some(
-              (x) => !d.tried.includes(x.name) && !usedMaterial(x.name, t),
-            ) ||
+            (!optionOffers(m, i) &&
+              !(s.materials || []).some(
+                (x) => !d.tried.includes(x.name) && !usedMaterial(x.name, t),
+              )) ||
             d.tried.length >= 2 ||
             p.kind === "無関心" ||
             !rand(3);
@@ -2101,9 +2163,12 @@ ${[
               ? "交渉は終わりだ。"
               : "別のものなら、もう一度だけ聞く。");
         } else {
-          if (s.spent?.day !== D(t)) s.spent = { day: D(t), names: [] };
-          s.spent.names.push(a.name);
-          p.previousTrade = a.name;
+          if (option) activateOption(option, "取引成立", t);
+          else {
+            if (s.spent?.day !== D(t)) s.spent = { day: D(t), names: [] };
+            s.spent.names.push(a.name);
+            p.previousTrade = a.name;
+          }
           if (d.kind === "fine") {
             const n = Math.min(d.relief, s.bal);
             s.bal -= n;
@@ -2125,6 +2190,371 @@ ${[
       render();
       bottom();
     }
+    const defaultTimes = ["08:00", "13:00", "20:00"];
+    function dailySettings() {
+      return (
+        "<details><summary>定時連絡の時間</summary><p>毎日3回、日本時間でお知らせするよ♡ 1時間以内に報告してね。</p>" +
+        (s?.times || defaultTimes)
+          .map(
+            (v, i) =>
+              "<label>第" +
+              (i + 1) +
+              '回<input type="time" class="atTime" value="' +
+              v +
+              '" required></label>',
+          )
+          .join("") +
+        "</details>"
+      );
+    }
+    function nextContact(t) {
+      const start = D(t) * day - 9 * hour;
+      return Math.min(
+        ...s.times.map((v) => {
+          const [h, m] = v.split(":").map(Number);
+          const a = start + h * hour + m * 60000;
+          return a > t ? a : a + day;
+        }),
+      );
+    }
+    function requestContact(t) {
+      const rule = s.extraReport || "";
+      delete s.extraReport;
+      msg(
+        "定時連絡。今いる場所、何をしているか、この後の予定を報告すること。" +
+          rule,
+        t,
+        false,
+        senderFor(activeStaff()),
+        false,
+        0,
+      );
+      s.mail[0].contact = true;
+      s.contacts.push({ at: t, uid: s.mail[0].uid, rule });
+      s.nextContact = nextContact(t);
+    }
+    function lateContact(c, t) {
+      c.late = true;
+      const action = rand(4);
+      if (action === 1) s.extraReport = "次は補足も書くこと。";
+      if (action === 2) s.extraReport = "次は補足を20文字以上書くこと。";
+      msg(
+        stamp(c.at) +
+          "の連絡が一時間遅れている。" +
+          (action === 1 || action === 2 ? s.extraReport : "時間を守れ。"),
+        t,
+        false,
+        senderFor(activeStaff()),
+        false,
+        0,
+      );
+      if (action === 3) fine(t, "contact");
+    }
+    function contactView() {
+      const fields = [
+        ["今いる場所", "自宅", "学校", "移動中", "外出先"],
+        ["今していること", "勉強", "休憩", "移動", "用事"],
+        ["これからの予定", "帰宅", "授業", "食事", "休む"],
+      ];
+      return (
+        home +
+        box(
+          "<h2>定時連絡</h2><small>日本時間 ・ " +
+            s.times.join(" ／ ") +
+            "</small><p>次の連絡は " +
+            stamp(s.nextContact) +
+            " だよ♡</p>",
+        ) +
+        s.contacts
+          .map((c) =>
+            box(
+              '<form data-contact="' +
+                c.at +
+                '" onsubmit="sendContact(event,' +
+                c.at +
+                ')"><b>' +
+                stamp(c.at) +
+                (c.late ? " ・ 遅れています" : " ・ 受付中") +
+                "</b><p>候補を選んでね。自分の言葉も添えられるよ♡ 実際の住所や個人情報は書かないでね。</p>" +
+                fields
+                  .map(
+                    ([label, ...items], i) =>
+                      "<label>" +
+                      label +
+                      '<select required name="select' +
+                      i +
+                      '"><option value="">選んでね</option>' +
+                      items
+                        .concat("その他")
+                        .map((x) => "<option>" + x + "</option>")
+                        .join("") +
+                      '</select></label><input aria-label="' +
+                      label +
+                      'の補足" name="note' +
+                      i +
+                      '" maxlength="100" placeholder="補足（任意）">',
+                  )
+                  .join("") +
+                (c.rule
+                  ? "<label>" +
+                    c.rule +
+                    '<textarea name="extra" required maxlength="300"></textarea></label>'
+                  : "") +
+                '<button class="primary">報告を送る</button></form>',
+            ),
+          )
+          .join("")
+      );
+    }
+    function sendContact(e, at) {
+      e.preventDefault();
+      if (paused || pending) return;
+      const t = now(),
+        data = new FormData(e.target);
+      advance(t);
+      const c = s.contacts.find((x) => x.at === at);
+      if (!c || s.reflection || s.job || !s.bal) return go("home");
+      const m = s.mail.find((x) => x.uid === c.uid);
+      const extra = String(data.get("extra") || "").trim();
+      if (
+        c.rule &&
+        Array.from(extra.replace(/\s/g, "")).length <
+          (c.rule.includes("20") ? 20 : 1)
+      )
+        return alert("補足の文字数を確認してね");
+      const parts = ["場所", "現在", "予定"].map((x, i) => {
+        const note = data.get("note" + i).trim();
+        return (
+          x + "：" + data.get("select" + i) + (note ? "（" + note + "）" : "")
+        );
+      });
+      Object.assign(m, {
+        reply: parts.join(" ／ ") + (extra ? " ／ " + extra : ""),
+        sent: t,
+        seenAt: t + 1000 + rand(7000),
+        choice: "contact",
+        recalled: true,
+      });
+      s.contacts = s.contacts.filter((x) => x !== c);
+      save();
+      go("mail");
+      bottom();
+    }
+    const reflections = [
+      "昨日の返済は目標に届きませんでした。今日は残りの金額を確認し、予定を立て直します。",
+      "昨日の未達を報告します。明細を読み直し、今日の予定と連絡の時間を確認します。",
+      "昨日の約束を果たせませんでした。未達の記録を確認しました。次の報告は時間を守ります。",
+      "目標を達成できないまま一日を終えました。今日の返済額を確かめ、進み具合を報告します。",
+    ];
+    function reflectionView() {
+      const r = s.reflection;
+      return box(
+        "<h2>反省文</h2><small>" +
+          isoDay(r.day) +
+          ' ・ 未達</small><p class="copy">' +
+          esc(r.text) +
+          '</p><form onsubmit="sendReflection(event)"><label>句読点も含め、同じ文章を入力してください。<textarea rows="6" name="copy" required></textarea></label><p role="alert"></p><button class="primary">送信する</button></form>',
+      );
+    }
+    function sendReflection(e) {
+      e.preventDefault();
+      if (pending || paused) return;
+      const f = e.target,
+        r = s.reflection;
+      if (f.elements.copy.value !== r.text) {
+        f.reset();
+        f.querySelector("p").textContent =
+          "文章が一致しません。最初から入力してください。";
+        f.elements.copy.focus();
+        return;
+      }
+      const t = now();
+      msg(
+        isoDay(r.day) + "の反省文",
+        t - 1,
+        false,
+        senderFor(activeStaff()),
+        false,
+        0,
+      );
+      Object.assign(s.mail[0], {
+        reply: r.text,
+        sent: t,
+        seenAt: t + 2000,
+        choice: "reflection",
+        recalled: true,
+      });
+      delete s.reflection;
+      save();
+      go("home");
+    }
+    function lossLine(x) {
+      const lines = {
+        睡眠: "まだ寝ないで働こうね。",
+        夜ふかし: "今夜は夜ふかしの代わりに、もうひと仕事しようね。",
+        朝ごはん: "朝ごはんの時間を、今日はお仕事にあてようね。",
+        二度寝: "二度寝はまた今度。今朝はもう起きようね。",
+        友達との約束: "友達との約束は、今日は断っておこうね。",
+        お昼休み: "お昼休みを使って、もう少しがんばろうね。",
+        自由時間: "今夜の自由時間は、お仕事に使おうね。",
+      };
+      return lines[x] || x + "は今日はお休み。お仕事を優先しようね。";
+    }
+    function validParent(index, parent) {
+      const seen = new Set([index]);
+      while (parent != null) {
+        if (!s.items[parent] || seen.has(parent)) return false;
+        seen.add(parent);
+        parent = s.items[parent].parent;
+      }
+      return true;
+    }
+    function itemCondition(i) {
+      const a = s.items[i];
+      if (a.lost || s.items.length < 2) return "";
+      return (
+        '<details><summary>処分の条件</summary><label>先に手放すもの<select onchange="setParent(' +
+        i +
+        ',this.value)"><option value="">なし</option>' +
+        s.items
+          .map((item, k) =>
+            validParent(i, k)
+              ? '<option value="' +
+                k +
+                '" ' +
+                (a.parent === k ? "selected" : "") +
+                ">" +
+                esc(item.x) +
+                "</option>"
+              : "",
+          )
+          .join("") +
+        "</select></label></details>"
+      );
+    }
+    function setParent(i, v) {
+      const parent = v === "" ? null : Number(v);
+      if (!s.items[i].lost && validParent(i, parent)) {
+        s.items[i].parent = parent;
+        save();
+        render();
+      }
+    }
+    function canSell(a) {
+      return !a.lost && (a.parent == null || s.items[a.parent]?.lost);
+    }
+    function parentList(items) {
+      return (
+        '<option value="">なし</option>' +
+        items
+          .map((a, i) => '<option value="' + i + '">' + esc(a.x) + "</option>")
+          .join("")
+      );
+    }
+    function availableOption(a) {
+      return !a.on && (a.parent == null || s.options[a.parent]?.on);
+    }
+    function activateOption(a, why, t) {
+      if (!availableOption(a)) return;
+      a.on = true;
+      a.why = why;
+      msg(
+        "追加条件「" +
+          a.x +
+          "」を登録した。理由は" +
+          why +
+          "。今後の依頼に適用する。",
+        t,
+        false,
+        senderFor(activeStaff()),
+        true,
+        0,
+      );
+    }
+    function chooseOption(i) {
+      const a = s.options[i];
+      if (
+        !availableOption(a) ||
+        !confirm(
+          "「" + a.x + "」を有効にしますか？一度有効にすると元に戻せません。",
+        )
+      )
+        return;
+      activateOption(a, "本人の申し出", now());
+      save();
+      render();
+    }
+    function optionSettings() {
+      return (
+        home +
+        box(
+          "<h2>お仕事のオプション</h2><p>依頼に付いた分だけ報酬に加算されるよ♡</p><small>登録時は無効です。罰や担当者の判断でも有効になります。一度有効になると解除できません。</small>" +
+            s.options
+              .map(
+                (a, i) =>
+                  "<hr><b>" +
+                  esc(a.x) +
+                  "</b>　＋" +
+                  yen(a.n) +
+                  (a.parent == null
+                    ? ""
+                    : "<p>前提　" + esc(s.options[a.parent].x) + "</p>") +
+                  (a.on
+                    ? "<p>有効 ・ " + esc(a.why) + "</p>"
+                    : availableOption(a)
+                      ? btn("有効にする", "chooseOption(" + i + ")")
+                      : "<p>前提が未達です</p>"),
+              )
+              .join("") +
+            '<hr><form onsubmit="addOption(event)"><label>追加内容<input name="title" placeholder="例　追加の資料作成" maxlength="40" required></label><label>追加報酬（円）<input type="number" name="price" min="0" max="9999999" required></label><label>前提になるオプション<select name="parent">' +
+            parentList(s.options) +
+            '</select></label><button class="primary">登録する</button></form>',
+        )
+      );
+    }
+    function addOption(e) {
+      e.preventDefault();
+      const f = new FormData(e.target),
+        x = f.get("title").trim();
+      if (!x || s.options.some((a) => a.x === x))
+        return alert("別の名前を入力してね");
+      s.options.push({
+        x,
+        n: +f.get("price"),
+        parent: f.get("parent") === "" ? null : +f.get("parent"),
+        on: false,
+      });
+      save();
+      render();
+    }
+    function clientOptions() {
+      const chosen = new Set(),
+        list = [];
+      s.options.forEach((a, i) => {
+        if (
+          a.on &&
+          (a.parent == null || chosen.has(a.parent)) &&
+          rand(100) < (a.parent == null ? 40 : 60)
+        ) {
+          chosen.add(i);
+          list.push({ x: a.x, n: a.n });
+        }
+      });
+      return list;
+    }
+    function optionOffers(m, i) {
+      if (m.deal.named) return "";
+      return s.options
+        .map((a, k) =>
+          availableOption(a) && !m.deal.tried.includes("追加：" + a.x)
+            ? btn(
+                "「" + esc(a.x) + "」の有効化を提示",
+                "offer(" + i + ",-" + (k + 2) + ")",
+              )
+            : "",
+        )
+        .join("");
+    }
     function start(e) {
       e.preventDefault();
       let f = Object.fromEntries(new FormData(e.target)),
@@ -2144,6 +2574,10 @@ ${[
         new Set(f.materials.map((a) => a.name)).size !== f.materials.length
       )
         return alert("材料名の重複と相対値を確認してね");
+      f.times = [...e.target.querySelectorAll(".atTime")]
+        .map((el) => el.value)
+        .sort();
+      if (new Set(f.times).size !== 3) return alert("別々の時刻を選んでね");
       let fresh = !s;
       if (fresh)
         s = {
@@ -2157,6 +2591,9 @@ ${[
           next: t + hour,
         };
       Object.assign(s, f);
+      s.options ??= [];
+      s.contacts ??= [];
+      s.nextContact = nextContact(t);
       ensurePeople();
       if (fresh) {
         interest(t);
@@ -2248,6 +2685,7 @@ ${[
       const stop = quota ? (D(t) + 1) * day - 9 * hour : Infinity;
       msg(x, t, ask, who, true, 2200);
       Object.assign(s.mail[0], { quota, failure: !quota, timeout: auto });
+      const batch = s.mail[0].uid;
       if (!quota && (!ask || rand(100) >= (auto ? 85 : 55))) return;
       let a = t + 3000;
       const followIndex = rand(4);
@@ -2261,7 +2699,7 @@ ${[
         i < count;
         i++
       ) {
-        a += 2000 + rand(5000);
+        a += (i ? 7500 : 2000) + rand(5000);
         if (a >= stop) break;
         s.calls.unshift([
           a,
@@ -2270,6 +2708,7 @@ ${[
           quota,
           "",
           who === senderFor("deputy") ? "deputy" : "lead",
+          batch,
         ]);
         if (i === followIndex && a + 3000 < stop) {
           msg(
@@ -2290,6 +2729,7 @@ ${[
             3000,
           );
           s.mail[0].quota = quota;
+          s.mail[0].callBatch = batch;
         }
       }
     }
@@ -2312,6 +2752,7 @@ ${[
       const rules = {
         failure: ["失敗", s.base, [5, 10, 15, 20, 25]],
         timeout: ["時間切れ", s.base, [20, 25, 30, 35, 40]],
+        contact: ["定時連絡の遅れ", s.base, [3, 5, 7, 9, 11]],
         answer: ["返信内容", s.base, [3, 5, 7, 9, 11]],
         noReply: ["既読後の未返信", s.base, [3, 5, 7, 9, 11]],
       };
@@ -2410,9 +2851,13 @@ ${[
       const free = !!s.free,
         half = s.half === D(j.t),
         cut = free ? 0 : drawCut(p, t);
+      const bonus = (j.extras || []).reduce((n, a) => n + a.n, 0);
       const reward = free
         ? 0
-        : Math.floor((Number(s.base) * (100 - cut)) / (half ? 200 : 100));
+        : Math.floor(
+            (Number(s.base) * (100 - cut) + (cut === 100 ? 0 : bonus * 100)) /
+              (half ? 200 : 100),
+          );
       const category = rand(2)
         ? preferred
         : pick(["経費", "評価", "都合", "無言"]);
@@ -2431,7 +2876,13 @@ ${[
               ? ""
               : "満額"
             : reason + (detailed ? " " + cut + "％減" : "");
-      const label = [detail, penalty].filter(Boolean).join("・");
+      const label = [
+        detail,
+        penalty,
+        bonus && !free && cut !== 100 ? "追加分込み" : "",
+      ]
+        .filter(Boolean)
+        .join("・");
       s.free = false;
       pay(reward, "成功" + (label ? "・" + label : ""), t);
       if (s.bal) {
@@ -2535,12 +2986,16 @@ ${[
         shiftMood(p, auto ? 2 : 1);
         burst(t, line, false, ask, auto, who);
         if (rand(100) < risk) {
+          const pool = s.options.filter(availableOption);
           const penalty = pick([
             "fine",
+            ...(pool.length ? ["option"] : []),
             ...(!s.free ? ["free"] : []),
             ...(!(s.half >= D(t)) ? ["half"] : []),
           ]);
-          if (penalty === "fine") fine(t, auto ? "timeout" : "failure", who);
+          if (penalty === "option") activateOption(pick(pool), "罰", t);
+          else if (penalty === "fine")
+            fine(t, auto ? "timeout" : "failure", who);
           else {
             if (penalty === "free") s.free = true;
             else s.half = D(t) + 1;
@@ -2563,12 +3018,22 @@ ${[
     function advance(t) {
       if (!s?.bal) return;
       let changed = ensurePeople();
+      if (!s.times) {
+        s.times = defaultTimes.slice();
+        s.contacts = [];
+        s.options = [];
+        s.nextContact = nextContact(t);
+        changed = true;
+      }
       while (true) {
         let midnight = (s.day + 1) * day - 9 * hour,
           limit = s.job ? s.job.t + hour : Infinity,
           late = midnight - hour / 2;
+        const overdue = s.contacts.find((c) => !c.late);
         let at = Math.min(
           midnight,
+          s.nextContact,
+          overdue ? overdue.at + hour : Infinity,
           limit,
           s.next,
           s.followUp?.at ?? Infinity,
@@ -2577,7 +3042,15 @@ ${[
         );
         if (at > t) break;
         changed = true;
-        if (at === s.reviews?.[0]) {
+        if (
+          at === s.nextContact &&
+          at !== midnight &&
+          at !== overdue?.at + hour
+        ) {
+          requestContact(at);
+        } else if (overdue && at === overdue.at + hour) {
+          lateContact(overdue, at);
+        } else if (at === s.reviews?.[0]) {
           s.reviews.shift();
           fine(at, "answer");
         } else if (at === s.followUp?.at) {
@@ -2586,7 +3059,11 @@ ${[
           delete s.followUp;
         } else if (at === midnight) {
           if (s.left) {
-            let i = s.items.find((i) => !i.lost);
+            s.reflection = {
+              day: s.day,
+              text: draw("reflection", reflections, 3),
+            };
+            let i = s.items.find(canSell);
             if (i && rand(3) === 0) {
               i.lost = true;
               pay(Math.floor(i.n / 2), "強制処分 " + i.x, at);
@@ -2598,6 +3075,10 @@ ${[
             }
           }
           s.day++;
+          s.contacts = s.contacts.filter((c) => c.at + day > at);
+          const pool = s.options.filter(availableOption);
+          if (pool.length && rand(100) < 4)
+            activateOption(pick(pool), "担当者の指定", at);
           for (const p of Object.values(s.people))
             p.pressure = Math.trunc(p.pressure / 2);
           if (s.returnDay <= s.day) {
@@ -3077,6 +3558,7 @@ ${[
           ["相手", j.person],
           ["周囲の雰囲気", j.air],
           ["依頼主のこだわり", j.detail],
+          ...(j.extras || []).map((a) => ["追加条件", a.x + "　＋" + yen(a.n)]),
         ]
           .filter(([, value]) => value)
           .map(
@@ -3091,6 +3573,7 @@ ${[
       if (
         !s.bal ||
         s.job ||
+        s.reflection ||
         preview.id !== slot(t).id ||
         s.used.includes(preview.id)
       )
@@ -3100,8 +3583,9 @@ ${[
         ...preview,
         t,
         ...assignment(t),
+        extras: clientOptions(),
       };
-      log("お仕事開始・失った予定「" + preview.loss + "」", t);
+
       save();
       go("home");
     }
@@ -3346,6 +3830,20 @@ ${[
       dismiss();
       if (!call || !s.bal) return;
       call[4] = result;
+      if (result === "応答" && call[6])
+        s.mail = s.mail.filter((m) => m.callBatch !== call[6] || m.t <= now());
+      if (result === "応答")
+        s.calls = s.calls.filter(
+          (c) =>
+            c[0] <= now() ||
+            c[4] ||
+            (call[6]
+              ? c[6] !== call[6]
+              : c[6] ||
+                c[2] !== call[2] ||
+                c[3] !== call[3] ||
+                c[0] - call[0] > 110000),
+        );
       const p = s.people[call[5] || activeStaff()];
       if (rand(3)) {
         if (result !== "応答") shiftMood(p, 1);
@@ -3363,7 +3861,7 @@ ${[
         );
       }
       save();
-      if (page === "mail") render();
+      if (!s.reflection && (page === "mail" || page === "home")) render();
     }
     phone.oncancel = (e) => {
       e.preventDefault();
@@ -3383,7 +3881,7 @@ ${[
         return;
       }
       const c = s.calls.find(
-        (c) => !c[4] && c[0] > lastTick && c[0] <= t && t - c[0] < 1200,
+        (c) => !c[4] && c[0] > lastPhoneTick && c[0] <= t && t - c[0] < 6500,
       );
       if (!c) return;
       ringing = c;
@@ -3407,7 +3905,17 @@ ${[
       let el = document.querySelector(".thread");
       if (el) el.scrollTop = el.scrollHeight;
     }
-    const time = (t) => date(t).slice(5, 19).replace("T", " ");
+    const japanClock = new Intl.DateTimeFormat("ja-JP", {
+      timeZone: "Asia/Tokyo",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+      hourCycle: "h23",
+    });
+    const time = (t) => japanClock.format(new Date(Number(t))) + " JST";
     function thread(t) {
       if (s.mail.length && !s.mail.some((m) => m.pin))
         s.mail[s.mail.length - 1].pin = true;
@@ -3449,6 +3957,9 @@ ${[
             esc(m.x) +
             "</div>" +
             choices +
+            (m.contact && !m.reply && s.contacts.some((c) => c.uid === m.uid)
+              ? btn("定時連絡を書く", "go('contacts')")
+              : "") +
             tradeLink(m, i) +
             (deals.has(m.uid)
               ? offerPanel(s.mail[deals.get(m.uid)], deals.get(m.uid), t)
@@ -3484,7 +3995,11 @@ ${[
                 time(a) +
                 "</small></div>",
             ]);
-      if (s.calls.some(([a]) => a <= t && a > (s.seen || 0))) {
+      if (
+        !document.hidden &&
+        (s.mail.some((m) => m.t <= t && m.t > (s.seen || 0)) ||
+          s.calls.some(([a]) => a <= t && a > (s.seen || 0)))
+      ) {
         s.seen = t;
         save();
       }
@@ -3532,7 +4047,7 @@ ${[
             document.visibilityState === "visible"
           ) {
             let m = s.mail[e.target.dataset.index];
-            if (!m.read) {
+            if (m && !m.read) {
               m.read = now();
               dirty = true;
             }
@@ -3546,6 +4061,7 @@ ${[
         added = 0;
       let rows = s.log
         .map(([t, x, n], i) => {
+          if (x.startsWith("お仕事開始・失った予定")) return "";
           let diff = n - (s.log[i + 1]?.[2] ?? +s.debt);
           if (diff < 0) paid -= diff;
           else added += diff;
@@ -3583,13 +4099,17 @@ ${[
     function add(e) {
       e.preventDefault();
       let f = new FormData(e.target);
-      s.items.push({ x: f.get("item"), n: +f.get("value") });
+      s.items.push({
+        x: f.get("item"),
+        n: +f.get("value"),
+        parent: f.get("parent") === "" ? null : +f.get("parent"),
+      });
       save();
       render();
     }
     function sell(i) {
       let a = s.items[i];
-      if (!a.lost && confirm("一度手放すと戻りません。返済に充てますか？")) {
+      if (canSell(a) && confirm("一度手放すと戻りません。返済に充てますか？")) {
         a.lost = true;
         pay(a.n, "手放した品・" + a.x, now());
         save();
@@ -3608,7 +4128,7 @@ ${[
         }
         return;
       }
-      if (confirm("試作版の進行をすべて消して最初から始めますか？")) {
+      if (confirm("これまでの記録をすべて消して最初から始めますか？")) {
         localStorage.removeItem(key);
         location.reload();
       }
@@ -3629,14 +4149,23 @@ ${[
             btn("成功", "finish(true)", "primary") +
             btn("失敗", "finish(false)"),
         );
+      if (s.reflection) return reflectionView();
+      if (page === "contacts") return contactView();
+      if (page === "options") return optionSettings();
       if (extras[page]) return extras[page]();
       if (page === "settings")
-        return setup() + btn("試作版をリセット", "reset()");
+        return (
+          btn("お仕事のオプション", "go('options')") +
+          setup() +
+          btn("最初からやり直す", "reset()")
+        );
       if (page === "items")
         return (
           home +
           box(
-            '<h2>大切なもの</h2><form onsubmit="add(event)"><input name="item" placeholder="架空の品名" maxlength="32" required><input name="value" type="number" min="2" max="10000000" placeholder="評価額（円）" required><button>登録する</button></form>' +
+            '<h2>大切なもの</h2><form onsubmit="add(event)"><input name="item" placeholder="架空の品名" maxlength="32" required><input name="value" type="number" min="2" max="10000000" placeholder="評価額（円）" required><label>先に手放すもの<select name="parent">' +
+              parentList(s.items) +
+              "</select></label><button>登録する</button></form>" +
               s.items
                 .map(
                   (a, i) =>
@@ -3644,9 +4173,14 @@ ${[
                     esc(a.x) +
                     "　" +
                     yen(a.n) +
+                    itemCondition(i) +
                     (a.lost
                       ? " ・喪失済み"
-                      : btn("手放して返済", "sell(" + i + ")")),
+                      : !canSell(a)
+                        ? "<p>「" +
+                          esc(s.items[a.parent].x) +
+                          "」を手放した後に返済できます</p>"
+                        : btn("手放して返済", "sell(" + i + ")")),
                 )
                 .join(""),
           )
@@ -3657,8 +4191,8 @@ ${[
         return box(
           "<b>" +
             preview.label +
-            "</b><h2>失うもの　" +
-            preview.loss +
+            "</b><h2>" +
+            esc(lossLine(preview.loss)) +
             "</h2>実行後は取り消せません。アプリを閉じても60分で時間切れになります。" +
             btn("実行する", "work()", "primary") +
             home,
@@ -3698,17 +4232,22 @@ ${[
         ) +
         '<div class="grid">' +
         btn(
-          "💌 おてがみ " + s.mail.filter((m) => m.t <= t && !m.read).length,
+          "💌 おてがみ・着信 " +
+            (s.mail.filter((m) => m.t <= t && m.t > (s.seen || 0) && !m.read)
+              .length +
+              s.calls.reduce(
+                (sum, [a, n, , , status]) =>
+                  sum +
+                  (a <= t &&
+                  a > (s.seen || 0) &&
+                  !["応答", "拒否"].includes(status)
+                    ? n
+                    : 0),
+                0,
+              )),
           "go('mail')",
         ) +
-        btn(
-          "☎ 不在着信 " +
-            s.calls.reduce(
-              (a, [t, n]) => a + (t <= now() && t > (s.seen || 0) ? n : 0),
-              0,
-            ),
-          "go('mail')",
-        ) +
+        btn("⏰ 定時連絡 " + (s.contacts.length || ""), "go('contacts')") +
         btn("🎀 大切なもの", "go('items')") +
         btn("📖 返済通帳", "go('log')") +
         "</div>" +
@@ -3732,6 +4271,10 @@ ${[
     }
     function render() {
       stampToday();
+      const forms = [...app.querySelectorAll("form[data-contact]")].map((f) => [
+        f.dataset.contact,
+        new FormData(f),
+      ]);
       const old = document.querySelector(".thread");
       const top = old?.scrollTop,
         follow = !old || old.scrollHeight - old.clientHeight - top < 40;
@@ -3748,6 +4291,12 @@ ${[
       );
       const editing = document.activeElement;
       app.innerHTML = view();
+      for (const [k, data] of forms) {
+        const form = app.querySelector('form[data-contact="' + k + '"]');
+        if (form)
+          for (const [name, value] of data)
+            if (form.elements[name]) form.elements[name].value = value;
+      }
       for (const el of app.querySelectorAll("[data-draft]")) {
         const prev = drafts.get(el.dataset.draft);
         if (prev) {
@@ -3865,13 +4414,15 @@ ${[
       advance(now());
       render();
     }
-    let lastTick = now();
+    let lastTick = now(),
+      lastPhoneTick = lastTick;
     document.addEventListener("visibilitychange", () => {
       if (document.hidden && ringing) dismiss();
       if (!paused && !pending && !app.inert && !document.hidden) {
         lastTick = now();
+        lastPhoneTick = lastTick;
         stampToday();
-        if (page === "mail") render();
+        if (!s?.reflection && (page === "mail" || page === "home")) render();
       }
     });
     setInterval(() => {
@@ -3882,9 +4433,16 @@ ${[
       let t = now();
       if (
         (advance(t) &&
-          !["diary", "settings", "items", "plans"].includes(page)) ||
+          ((s.reflection &&
+            !s.job &&
+            app.querySelector(".copy")?.textContent !== s.reflection.text) ||
+            (!["diary", "settings", "items", "plans", "options"].includes(
+              page,
+            ) &&
+              !app.querySelector(".copy")))) ||
         (s?.bal &&
           !s.job &&
+          !s.reflection &&
           ["mail", "home", "events"].includes(page) &&
           (s.mail.some((m) =>
             [m.t, m.typing, m.seenAt, ...(m.edges || [])].some(
@@ -3892,12 +4450,19 @@ ${[
             ),
           ) ||
             s.calls.some(([a]) => a > lastTick && a <= t))) ||
-        (s?.bal && !s.job && page === "home" && preview.id !== slot(t).id)
+        (s?.bal &&
+          !s.job &&
+          !s.reflection &&
+          page === "home" &&
+          preview?.id !== slot(t).id)
       )
         render();
       clock();
       if (D(lastTick) !== D(t)) stampToday();
-      if (!pending) phoneTick(t);
+      if (!pending) {
+        phoneTick(t);
+        lastPhoneTick = t;
+      }
       lastTick = t;
     }, 500);
   </script>
