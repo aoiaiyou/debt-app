@@ -4804,6 +4804,8 @@ ${[
         q.append("ranges", "'画像・動画'!A1:A501");
         const noChores = q.toString();
         q.append("ranges", "'雑用'!A1:N501");
+        q.append("ranges", "'待ち合わせ'!H1:O501");
+        q.append("ranges", "'待ち合わせ'!Q1:S501");
         let response = await getRanges(q);
         let data = await response.json();
         if (response.status === 400 && data.error?.message?.includes("雑用")) {
@@ -4965,6 +4967,12 @@ ${[
           );
           book.choreCommands = readChoreCommands(header, rows);
         }
+        const routeStart =
+          Object.keys(bookHeaders).length + Object.keys(wordingTabs).length + 7;
+        book.routes = readRoutes(
+          data.valueRanges[routeStart]?.values,
+          data.valueRanges[routeStart + 1]?.values,
+        );
         const changes = readWording(data);
         if (changes) book.wording = changes;
         if (!s) {
@@ -7298,10 +7306,112 @@ ${[
       "片手で小さく合図した。|しきりに首をかしげる。|周りの音に合わせて指先で拍子を取る。|こちらに気づいて一歩横へ移る。|視線が合うと二度うなずいた。|時々、肩をすくめる。|つま先で小さく円を描いている。|口元だけで笑った。|通り過ぎる人に軽く会釈する。|袖口を整えてから顔を上げる。|何度も背筋を伸ばす。|遠くを見るときだけ目を細める。|小さく手を振っている。|人が通るたびに半歩下がる。|何か思い出したように眉を寄せた。|両手を重ねてじっとしている。|目線だけで空いた席を示す。|足を止めてゆっくり振り返る。|何度も髪を耳にかける。|片足に重心を移した。".split(
         "|",
       );
+    const destinations = ["自宅", "職場", "一般ホテル", "ラブホテル", "その他"];
+    function readRoutes(stops = [], rooms = []) {
+      if (!stops.length && !rooms.length) return null;
+      if (
+        stops[0]?.join("|") !==
+          ["待ち合わせ", "区分", "重み", ...destinations].join("|") ||
+        rooms[0]?.join("|") !== "行き先|実際の場所|その場の雰囲気"
+      )
+        throw Error("待ち合わせのH〜O列とQ〜S列の見出しを確認してください。");
+      const routes = { stops: [], rooms: [] };
+      for (const [i, row] of rooms.entries()) {
+        if (!i || !row.some(Boolean)) continue;
+        const [type, place, air] = row.map((v) => String(v).trim());
+        if (
+          !destinations.includes(type) ||
+          !place ||
+          !air ||
+          place.length > 400 ||
+          air.length > 400
+        )
+          throw Error(
+            "待ち合わせ " + (i + 1) + "行目のQ〜S列を確認してください。",
+          );
+        routes.rooms.push({ type, place, air });
+      }
+      for (const [i, row] of stops.entries()) {
+        if (!i || !row.some(Boolean)) continue;
+        const [name, mode, ...nums] = row.map((v) => String(v).trim());
+        const [weight, ...weights] = nums.map(Number);
+        if (
+          !name ||
+          name.length > 100 ||
+          routes.stops.some((x) => x.name === name) ||
+          !["近鉄", "JR", "バス停", "遠方"].includes(mode) ||
+          nums.length !== 6 ||
+          nums.some((v) => !/^\d{1,4}$/.test(v)) ||
+          !weights[0] ||
+          weights.some(
+            (v, j) =>
+              v && !routes.rooms.some((x) => x.type === destinations[j]),
+          )
+        )
+          throw Error(
+            "待ち合わせ " +
+              (i + 1) +
+              "行目のH〜O列を確認してください。自宅の重みと該当する行き先が必要です。",
+          );
+        if (weight) routes.stops.push({ name, mode, weight, weights });
+      }
+      return routes.stops.length ? routes : null;
+    }
+    function routeEligible() {
+      return (
+        ["大学", "短大", "専門学校"].includes(s.school) &&
+        Number.isInteger(+s.age) &&
+        +s.age >= 18
+      );
+    }
+    function weightedIndex(weights) {
+      let n = rand(weights.reduce((a, b) => a + b, 0));
+      return weights.findIndex((w) => (n -= w) < 0);
+    }
+    function pickRoute(id, mark, late) {
+      const stops = s.routes.stops;
+      const last = s.recent?.pickup;
+      const options = stops.filter((x) => x.name !== last);
+      const pool = options.length ? options : stops;
+      const stop = pool[weightedIndex(pool.map((x) => x.weight))];
+      (s.recent ??= {}).pickup = stop.name;
+      const type =
+        destinations[
+          weightedIndex(
+            stop.weights.map((w, i) => w * (late ? [10, 4, 14, 14, 8][i] : 10)),
+          )
+        ];
+      const choices = s.routes.rooms.filter((x) => x.type === type);
+      const room =
+        choices[
+          draw(
+            "room" + type,
+            choices.map((_, i) => i),
+            3,
+          )
+        ];
+      return {
+        id,
+        mark,
+        meet:
+          stop.mode === "バス停" ? "バス停「" + stop.name + "」" : stop.name,
+        ride: { place: room.place, air: room.air },
+      };
+    }
     function meetingFor(id) {
-      if (s.meeting?.id === id) return s.meeting;
+      if (s.meeting?.id === id && (!s.meeting.ride || routeEligible()))
+        return s.meeting;
       const hourOfSlot = 2 * Number(id.split("/")[1]);
       const late = hourOfSlot < 8 || hourOfSlot >= 20;
+      const mark =
+        draw("markerColor", poolFor("目印の色"), 9) +
+        "の" +
+        draw("marker", poolFor("目印の品"), 12);
+      if (routeEligible() && s.routes?.stops?.length) {
+        s.meeting = pickRoute(id, mark, late);
+        save();
+        return s.meeting;
+      }
       const places = groupRows(late ? "待ち合わせ・夜間" : "待ち合わせ・日中");
       const sites = places.map((_, i) => i + (late ? 32 : 0));
       const index = draw(
@@ -7309,10 +7419,6 @@ ${[
         sites,
         late ? 8 : 20,
       );
-      const mark =
-        draw("markerColor", poolFor("目印の色"), 9) +
-        "の" +
-        draw("marker", poolFor("目印の品"), 12);
       const site = places[index - (late ? 32 : 0)];
       s.meeting = { id, index, meet: site[0], mark, site };
       save();
@@ -7324,7 +7430,7 @@ ${[
       );
     function assignment(m) {
       const row = m.site || rendezvous[m.index],
-        side = draw("seat" + m.index, [1, 3], 1);
+        side = m.ride ? 0 : draw("seat" + m.index, [1, 3], 1);
       return {
         outfit: JSON.parse(
           draw(
@@ -7337,10 +7443,11 @@ ${[
           .join("　"),
         meet: m.meet,
         mark: m.mark,
-        place: row[side],
+        place: m.ride?.place ?? row[side],
         air:
+          m.ride?.air ??
           row[side + 1] +
-          (rand(4) ? draw("surroundings", poolFor("周囲の様子"), 13) : ""),
+            (rand(4) ? draw("surroundings", poolFor("周囲の様子"), 13) : ""),
         person:
           m.mark +
           "が目印。" +
@@ -7393,6 +7500,7 @@ ${[
         s.reflection ||
         preview.id !== slot(t).id ||
         s.meeting?.id !== preview.id ||
+        (s.meeting.ride && !routeEligible()) ||
         s.used.includes(preview.id)
       )
         return go("home");
