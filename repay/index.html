@@ -4803,7 +4803,7 @@ ${[
         const noMedia = q.toString();
         q.append("ranges", "'画像・動画'!A1:A501");
         const noChores = q.toString();
-        q.append("ranges", "'雑用'!A1:A501");
+        q.append("ranges", "'雑用'!A1:E501");
         let response = await getRanges(q);
         let data = await response.json();
         if (response.status === 400 && data.error?.message?.includes("雑用")) {
@@ -4959,6 +4959,7 @@ ${[
           if (header?.[0] !== "候補")
             throw Error("雑用の見出しを確認してください。");
           book.chores = parseChores(rows.map((row) => row[0]));
+          book.choreTimes = readChoreTimes(header, rows);
         }
         const changes = readWording(data);
         if (changes) book.wording = changes;
@@ -8887,6 +8888,56 @@ ${[
       "給湯室のカップを洗う",
       "事務所の窓を拭く",
     ];
+    const defaultChoreTimes = {
+      高圧的: [35, 10],
+      冷酷: [45, 10],
+      嫌味: [50, 15],
+      気分屋: [55, 30],
+      事務的: [60, 5],
+      偽善的: [65, 15],
+      執念深い: [40, 10],
+      無関心: [85, 20],
+    };
+    function readChoreTimes(header, rows) {
+      const result = {};
+      if (
+        !header.slice(2).some(Boolean) &&
+        !rows.some((r) => r.slice(2).some(Boolean))
+      )
+        return result;
+      if (header.slice(2).join("|") !== "性格|基準（分）|振れ幅（±分）")
+        throw Error("雑用のC〜E列の見出しを確認してください。");
+      for (const [i, row] of rows.entries()) {
+        const [kind, base, spread] = [2, 3, 4].map((j) =>
+          String(row[j] ?? "").trim(),
+        );
+        if (!kind && !base && !spread) continue;
+        if (
+          !Object.hasOwn(defaultChoreTimes, kind) ||
+          Object.hasOwn(result, kind) ||
+          !/^\d+$/.test(base) ||
+          +base < 10 ||
+          +base > 240 ||
+          !/^\d+$/.test(spread) ||
+          +spread > 120
+        )
+          throw Error(
+            "雑用 " +
+              (i + 2) +
+              "行目の性格・基準（10〜240分）・振れ幅（0〜120分）を確認してください。",
+          );
+        result[kind] = [Number(base), Number(spread)];
+      }
+      return result;
+    }
+    function choreMinutes(kind, level) {
+      const [base, spread] = s.choreTimes?.[kind] ?? defaultChoreTimes[kind];
+      const adjust = level <= 2 ? 10 : level >= 6 ? -10 : 0;
+      return Math.max(
+        10,
+        Math.min(240, base + adjust + rand(spread * 2 + 1) - spread),
+      );
+    }
     const choreVoices = {
       高圧的: [
         "今からひとつ頼む。",
@@ -8956,9 +9007,9 @@ ${[
       return (
         backSettings +
         box(
-          '<h2>雑用</h2><p>返信期限は依頼から60分。引き受けた時点のお仕事枠を使い、報酬はありません。期限切れや辞退で罰金が発生することがあります。</p><form onsubmit="saveChores(event)"><label>雑用の候補（1行に1件）<textarea name="tasks" rows="10">' +
+          '<h2>雑用</h2><p>返信期限は担当者の性格や機嫌によって毎回変わります。引き受けた時点のお仕事枠を使い、報酬はありません。期限切れや辞退で罰金が発生することがあります。</p><form onsubmit="saveChores(event)"><label>雑用の候補（1行に1件）<textarea name="tasks" rows="10">' +
             esc((s.chores ?? choreDefaults).join("\n")) +
-            '</textarea></label><small>空にすると新しい雑用の依頼が止まります。</small><p role="alert"></p><button class="primary">保存する</button></form>' +
+            '</textarea></label><small>担当者のひと言に続けて「　」の中に表示されます。空にすると新しい雑用の依頼が止まります。</small><p role="alert"></p><button class="primary">保存する</button></form>' +
             (s.sheetId
               ? "<p>シートから更新すると「雑用」タブの内容が優先されます。</p>"
               : ""),
@@ -8994,7 +9045,7 @@ ${[
     const lateResponses = {
       高圧的: "返事ひとつにいつまでかけるんだ。もう他に頼んだぞ。",
       冷酷: "時間切れだ。返事もできないとはな。",
-      嫌味: "一時間じゃ「はい」か「いいえ」も打てなかったんだ？",
+      嫌味: "期限までに「はい」か「いいえ」も打てなかったんだ？",
       気分屋: "もういいよ。ずっと待ってたこっちが馬鹿みたい。",
       事務的:
         "回答期限を過ぎました。手配をやり直すことになります。今後は時間を守ってください。",
@@ -9078,7 +9129,7 @@ ${[
           ...current,
           task,
           kind,
-          due: t + hour,
+          due: t + choreMinutes(kind, mood(p, t)) * 60000,
           allowSecond: !today.length && rand(100) < 5,
         },
         agent: id,
@@ -10052,7 +10103,9 @@ ${[
             esc(m.who) +
             " ・ " +
             time(m.t) +
-            '</small><div class="bubble">' +
+            (m.chore
+              ? '</small><div class="bubble" style="white-space:pre-line">'
+              : '</small><div class="bubble">') +
             quoteLabel(m.context) +
             (m.customLine
               ? "<span data-original>" + esc(m.x) + "</span>"
