@@ -605,6 +605,36 @@
       font-weight: 400;
       line-height: 1.6;
     }
+    .statement {
+      background: white;
+      color: #273349;
+      border: 1px solid #aab6c4;
+      padding: 12px;
+      margin: 10px 0;
+      font-size: 13px;
+      max-width: 100%;
+    }
+    .statement summary {
+      cursor: pointer;
+      font-weight: bold;
+    }
+    .statement table {
+      width: 100%;
+      font-size: 12px;
+      border-collapse: collapse;
+    }
+    .statement td,
+    .statement th {
+      padding: 6px 3px;
+      border-bottom: 1px solid #ccd4dd;
+      text-align: right;
+      white-space: nowrap;
+    }
+    .statement td:first-child {
+      text-align: left;
+      white-space: normal;
+      min-width: 80px;
+    }
     .copy {
       -webkit-user-select: none;
       user-select: none;
@@ -3158,7 +3188,7 @@
         if (s.returnDay) return false;
         const reason = pick(["休暇", "異動", "昇進", ""]);
         if (reason === "休暇") s.returnDay = d + 3;
-        s.primary = otherStaff();
+        changeOwner(t);
         msg(
           (reason ? reason + "に伴う担当変更　本日から" : "本日から") +
             staffName(activeStaff()) +
@@ -3208,6 +3238,8 @@
         ];
         tell(draw("season" + season, pool[season], 1));
       } else if (type === "choice") {
+        if (s.mail.some((m) => openQuestion(m) && m.agent === activeStaff()))
+          return false;
         const prior = s.mail.find(
           (m) =>
             !m.recall && m.reply && m.sent && m.sent <= t - hour && !m.recalled,
@@ -3378,6 +3410,9 @@
           .join("") +
         "</select></label>" +
         reportCard(selectedMonth) +
+        (selectedMonth < isoDay(s.day).slice(0, 7)
+          ? box(statement(selectedMonth))
+          : "") +
         btn("返済通帳", "go(\'log\')")
       );
     }
@@ -3416,7 +3451,7 @@
           t,
           "monthly",
           month.replace("-", "年") +
-            "月のレポートが届きました♡ お仕事の記録 " +
+            "月分の月次取引明細書を発行しました。お仕事の記録 " +
             a.days +
             "日、返済 " +
             yen(a.paid) +
@@ -4752,8 +4787,17 @@ ${[
         q.append("ranges", "'タグ一覧'!A:B");
         const noAddress = q.toString();
         q.append("ranges", "'呼び方と口調'!A1:H38");
+        const noStories = q.toString();
+        q.append("ranges", "'会話の続き'!A1:H201");
         let response = await getRanges(q);
         let data = await response.json();
+        if (
+          response.status === 400 &&
+          data.error?.message?.includes("会話の続き")
+        ) {
+          response = await getRanges(noStories);
+          data = await response.json();
+        }
         if (
           response.status === 400 &&
           data.error?.message?.includes("呼び方と口調")
@@ -4845,6 +4889,13 @@ ${[
               2
           ];
         if (range) book.address = parseAddress(range.values || []);
+        const stories =
+          data.valueRanges[
+            Object.keys(bookHeaders).length +
+              Object.keys(wordingTabs).length +
+              3
+          ];
+        if (stories) book.stories = readStories(stories);
         const changes = readWording(data);
         if (changes) book.wording = changes;
         if (!s) {
@@ -6179,6 +6230,7 @@ ${[
           true,
           0,
         );
+        classifyRoutine(s.mail[0], s.mail[0].x);
       }
       save();
       go(fresh ? "home" : "settings");
@@ -6622,6 +6674,50 @@ ${[
       if (!s?.bal) return;
       let changed = ensurePeople();
       if (migrateVacation(s)) changed = true;
+      for (const m of s.mail.slice()) {
+        if (m.removeAt <= t) {
+          m.withdrawn = true;
+          m.x = "メッセージの送信を取り消しました。";
+          m.pin = false;
+          m.ask = false;
+          delete m.removeAt;
+          if (quoteId === messageId(m)) {
+            quoteId = null;
+            letterIntent = "";
+          }
+          changed = true;
+        }
+        if (
+          m.checkAt <= t &&
+          !s.job &&
+          !s.reflection &&
+          t < (s.day + 1) * day - 9 * hour
+        ) {
+          msg(
+            m.choice === "undecided"
+              ? "この前の予定、もう決まった？"
+              : t - m.checkAt > hour
+                ? "約束の時間は過ぎてるぞ。あの件、どうなった？"
+                : m.choice === "short"
+                  ? "さっきは時間が足りないって言ってたな。少しは進んだか？"
+                  : "約束の時間だ。さっきの件、どこまで進んだ？",
+            t,
+            true,
+            senderFor(m.agent),
+            false,
+            2300,
+            true,
+          );
+          Object.assign(
+            s.mail[0],
+            m.choice === "undecided"
+              ? { routine: true, topic: "plan", context: m.reply }
+              : { checkBack: true, context: m.reply },
+          );
+          delete m.checkAt;
+          changed = true;
+        }
+      }
       if (!s.times) {
         s.times = defaultTimes.slice();
         s.contacts = [];
@@ -6658,7 +6754,13 @@ ${[
           s.reviews.shift();
           fine(at, "answer");
         } else if (at === s.followUp?.at) {
-          msg(s.followUp.line, at, false, senderFor(activeStaff()), false);
+          msg(
+            s.followUp.line,
+            at,
+            false,
+            senderFor(s.followUp.agent || activeStaff()),
+            false,
+          );
           s.mail[0].eventKind = "follow";
           delete s.followUp;
         } else if (at === midnight) {
@@ -6690,7 +6792,7 @@ ${[
           for (const p of Object.values(s.people))
             p.pressure = Math.trunc(p.pressure / 2);
           if (s.returnDay <= s.day) {
-            s.primary = otherStaff();
+            changeOwner(at);
             delete s.returnDay;
             msg(
               "休暇を終えた。" + handover(at),
@@ -6741,8 +6843,34 @@ ${[
       }
       if (!s.job && s.bal)
         for (let m of s.mail.slice())
-          if (m.ask && m.read && !m.reply && !m.warn && t - m.read >= hour) {
+          if (
+            m.ask &&
+            m.read &&
+            !m.reply &&
+            !m.warn &&
+            t - m.read >=
+              (m.personal || m.routine || m.checkBack
+                ? chatStyle[s.people[m.agent].kind][1] * 60000
+                : hour)
+          ) {
             m.warn = true;
+            if (m.personal || m.routine || m.checkBack) {
+              const person = s.people[m.agent];
+              msg(
+                chatStyle[person.kind][3],
+                t,
+                false,
+                senderFor(m.agent),
+                false,
+                2000,
+                true,
+              );
+              s.mail[0].context = m.x;
+              shiftMood(person, 1);
+              if (!m.personal && !rand(5)) fine(t, "noReply");
+              changed = true;
+              continue;
+            }
             msg(
               draw(
                 "unanswered",
@@ -7388,9 +7516,447 @@ ${[
       "今日の分を締めるぞ。報告は全部済んだか？|あと何時間ある？　それで間に合うのか？|まさか、明日に持ち越す気じゃないだろうな？|今夜の予定を聞かせろ。|今日の明細を開け。最後の入金は何時だ？|日付が変わるまでの予定は？|今日の報告はこれで終わりか？|最後に一つ。書き忘れはないか？",
       "日付が変わったぞ。今日の利息は見たか？|新しい明細が出てる。目を通しておけ。|今日の予定が決まったら先に知らせろ。|昨日の分を締めた。明細に間違いはないか？|まだ起きてるか？　確認したいことがある。|もう日付が変わってる。今日の予定を聞かせろ。|昨日と今日の残高を見比べてみろ。|朝までに確認したいことはあるか？",
     ];
+    const storyDefaults = [
+      [
+        "話題",
+        "最初の質問",
+        "返事A",
+        "Aへの返答",
+        "Aの続き",
+        "返事B",
+        "Bへの返答",
+        "Bの続き",
+      ],
+      [
+        "恋人",
+        "そういえば、今、彼氏いるの？",
+        "います",
+        "へえ、いるんだ。ちょっと意外だった。",
+        "この前、彼氏がいるって言ってたよね。休みの日はよく会うの？",
+        "いません",
+        "そうなんだ。勝手にいると思ってた。",
+        "この前、彼氏はいないって言ってたよね。今、気になる人はいるの？",
+      ],
+      [
+        "休日",
+        "休みの日って、一人で過ごすほう？",
+        "一人が多いです",
+        "一人のほうが気楽なときもあるよね。",
+        "一人で過ごすのが好きって話、覚えてるよ。最近も一人で出かけた？",
+        "誰かと過ごすほうです",
+        "へえ。休みのたびに誘ってくれる人がいるのかな。",
+        "休みは誰かと過ごすって言ってたけど、いつも同じ人と会うの？",
+      ],
+      [
+        "相談",
+        "ちょっと聞くけど、困ったときに相談できる人、いる？",
+        "います",
+        "いるんだ。ずいぶん信用してるんだね。",
+        "前に話してた相談相手、最近も話を聞いてくれる？",
+        "あまりいません",
+        "そっか。人に話すのって難しいよね。",
+        "相談する人があまりいないって言ってたよね。最近は誰かに話せた？",
+      ],
+      [
+        "夜更かし",
+        "夜更かしするときって、誰かと通話してるの？",
+        "よく電話します",
+        "長電話する相手がいるんだ。",
+        "前に夜よく電話するって言ってたけど、向こうからかかってくるの？",
+        "一人で起きてます",
+        "そうなんだ。夜のほうが落ち着くのかな。",
+        "夜は一人で起きてるって言ってたよね。最近も寝るのは遅い？",
+      ],
+      [
+        "友達",
+        "友達の前だと、よくしゃべるほう？",
+        "よくしゃべります",
+        "へえ。こっちには見せない顔があるんだね。",
+        "友達とはよくしゃべるって話、覚えてるよ。自分から誘うほう？",
+        "聞き役が多いです",
+        "なるほど。聞き役って意外と疲れるよね。",
+        "いつも聞き役だって言ってたけど、自分の話もちゃんと聞いてもらえてる？",
+      ],
+      [
+        "通知",
+        "誰かと一緒にいるとき、スマホの通知って気になる？",
+        "気になります",
+        "画面が光ると、つい見ちゃうよね。",
+        "通知が気になるって言ってたよね。人と会うときは音を切ってる？",
+        "あまり気にしません",
+        "目の前の相手に集中するタイプなんだね。",
+        "人といるときは通知を気にしないって言ってたね。後でまとめて返すの？",
+      ],
+      [
+        "誕生日",
+        "誕生日って、誰かに祝ってほしいほう？",
+        "祝ってほしいです",
+        "じゃあ、最初に誰から連絡が来るか気になるよね。",
+        "お祝いしてほしいって言ってたけど、毎年必ず連絡をくれる人、いる？",
+        "静かに過ごしたいです",
+        "そっか。大げさにされるのは苦手なのかな。",
+        "誕生日は静かに過ごしたいって話、覚えてる。サプライズも苦手？",
+      ],
+      [
+        "約束",
+        "友達から急に呼び出されたら、予定を変えてでも行く？",
+        "行くと思います",
+        "そうなんだ。頼まれると断れないほうなのかな。",
+        "急に誘われても行くって言ってたよね。この前の休みも誰かに誘われた？",
+        "断ります",
+        "そこははっきり断るんだね。",
+        "急な誘いは断るって言ってたけど、仲のいい人でも同じ？",
+      ],
+    ];
+    // Chance of a personal question, patience in minutes, chance of a deleted draft.
+    const chatStyle = {
+      高圧的: [18, 35, 7, "読んだなら返事をしろ。さっきの話だ。"],
+      冷酷: [12, 75, 4, "まだ答えを聞いていない。"],
+      嫌味: [38, 50, 16, "読んだところで力尽きちゃった？"],
+      気分屋: [45, 30, 25, "ねえ、さっきの話、もう忘れた？"],
+      事務的: [8, 120, 3, "先ほどの件、まだご回答がありません。"],
+      偽善的: [32, 65, 10, "返事を待ってる人がいること、忘れてないよね？"],
+      執念深い: [
+        35,
+        40,
+        9,
+        "さっきの質問だけ返事がないな。読んだ時刻は分かってるぞ。",
+      ],
+      無関心: [9, 180, 5, "で、返事は？"],
+    };
+    function readStories(range) {
+      const [head, ...rows] = range.values || [];
+      if (JSON.stringify(head) !== JSON.stringify(storyDefaults[0]))
+        throw Error("会話の続きの見出しを確認してください。");
+      const names = new Set(),
+        out = [];
+      for (const [i, row] of rows.entries()) {
+        if (!row.some((x) => String(x).trim())) continue;
+        const cells = row.map((x) => String(x).trim());
+        if (
+          cells.length !== 8 ||
+          cells.some((x) => !x || x.length > 200) ||
+          names.has(cells[0]) ||
+          cells[2] === cells[5]
+        )
+          throw Error(
+            "会話の続き " +
+              (i + 2) +
+              "行目の空欄・重複・文字数を確認してください。",
+          );
+        names.add(cells[0]);
+        out.push(cells);
+      }
+      return out;
+    }
+    function openQuestion(m) {
+      return m.ask && !m.reply && !m.withdrawn;
+    }
+    function privateQuestion(id, t, entry, resume = false) {
+      const p = s.people[id];
+      const line = resume ? entry.next : entry[1];
+      msg(line, t, true, senderFor(id), false, 2200 + rand(4200), true);
+      Object.assign(s.mail[0], {
+        personal: resume
+          ? { topic: entry.topic, second: true, previous: entry.answer }
+          : { topic: entry[0], row: entry },
+        recalled: true,
+      });
+      p.chatDay = D(t);
+    }
+    function respondPersonal(m, key, id, at) {
+      const p = s.people[id],
+        q = m.personal,
+        who = senderFor(id);
+      const memory = (p.conversations ??= []);
+      let line;
+      if (key === "skip") {
+        line =
+          p.kind === "事務的"
+            ? "承知しました。この件はここまでにします。"
+            : "分かった。この話はここまでにしよう。";
+        const prior = memory.find((x) => x.topic === q.topic);
+        if (prior) {
+          prior.closed = true;
+          delete prior.next;
+        } else memory.push({ topic: q.topic, closed: true });
+      } else if (q.revisit) {
+        const record = memory.find((x) => x.topic === q.topic);
+        if (record) record.revisit = key;
+        line =
+          key === "same"
+            ? "そっか。あのときの話、ずっと覚えてたんだ。"
+            : "へえ、変わったんだ。前の話をそのまま信じないほうがいいね。";
+      } else if (q.second) {
+        const answer =
+          key === "yes"
+            ? "はい"
+            : key === "nope"
+              ? "いいえ"
+              : "時と場合によります";
+        const record = memory.find((x) => x.topic === q.topic);
+        if (record) {
+          record.last = answer;
+          record.closed = true;
+          record.answeredQuestion = m.x;
+          record.remind = at + (7 + rand(8)) * day;
+        }
+        line =
+          key === "yes"
+            ? pick([
+                "やっぱりそうなんだ。前の話を聞いたときから、少し気になってた。",
+                "そうなんだ。前に聞いたこと、ふと思い出してさ。",
+              ])
+            : key === "nope"
+              ? "そうじゃないんだ。こっちが勝手にそう思ってた。"
+              : "まあ、いつも同じとは限らないよね。";
+      } else {
+        const n = key === "a" ? 2 : 5;
+        line = q.row[n + 1];
+        memory.push({
+          topic: q.topic,
+          answer: q.row[n],
+          next: q.row[n + 2],
+          due: at + (2 + rand(4)) * day,
+        });
+      }
+      msg(line, at, false, who, false, 2400 + rand(5000), true);
+      s.mail[0].inReplyTo = m.uid;
+      s.mail[0].context = m.x;
+    }
+    function deletedDraft(id, t) {
+      msg(
+        draw("drafts", [
+          "さっきの話、やっぱり……",
+          "いや、今のうちに言っておいたほうがいいか。",
+          "あの件、まだ本人には伝えてないよな？",
+          "この前の引き継ぎ、ひとつ気になるところがある。",
+        ]),
+        t,
+        false,
+        senderFor(id),
+        false,
+        1600,
+        true,
+      );
+      s.mail[0].removeAt = s.mail[0].t + 5000 + rand(10000);
+    }
+    function changeOwner(t) {
+      const previous = activeStaff();
+      s.people[previous].leftAt = t;
+      s.primary = otherStaff();
+      const p = s.people[activeStaff()];
+      if (p.leftAt != null) {
+        const memory = p.conversations?.find(
+          (x) => x.next && !x.closed && !x.asked,
+        );
+        msg(
+          "久しぶり。" +
+            staffName(activeStaff()) +
+            "だ。" +
+            (memory
+              ? "前に話してたこと、覚えてる？　また後で聞くよ。"
+              : "またこっちで担当することになった。"),
+          t,
+          false,
+          senderFor(activeStaff()),
+          false,
+          8500,
+          true,
+        );
+        if (memory) memory.due = Math.min(t + hour, memory.due);
+        delete p.leftAt;
+      }
+    }
+    const anecdotes = [
+      [
+        "今、駅前の喫茶店にいるんだけどさ。隣の席でずっと別れ話してる。聞こえてないふりするのも疲れるな。",
+        "この前の喫茶店、またあの二人がいた。普通に一つのケーキ分けてたよ。あの騒ぎは何だったんだろうね。",
+      ],
+      [
+        "昔の友達から急に電話が来た。何年も連絡なかったのに。用件を聞いたら、会って話すってさ。",
+        "例の友達と会ってきた。引っ越しの手伝いだって。わざわざ呼び出して言うことかね。",
+      ],
+      [
+        "うちの近所に猫がいるんだけど、最近ずっと同じ店の前で待ってるんだよね。店、もう閉まっちゃったのに。",
+        "この前の猫、やっと理由が分かったよ。裏口に店主が毎朝ごはん置きに来てた。",
+      ],
+      [
+        "今日は久しぶりに早く帰れると思ってた。今、机の上に封筒が一つ増えた。嫌な予感しかしない。",
+        "机に置かれてた封筒の話、あれ、異動の希望調査だった。出しても通ったことないんだけどね。",
+      ],
+      [
+        "古い携帯を片づけてたら、消したはずの写真が出てきた。こういうの、見始めると止まらないな。",
+        "古い携帯、結局まだ捨ててない。写真を移そうとしたら充電器が見つからなくてさ。",
+      ],
+    ];
+    function anecdote(id, t) {
+      const p = s.people[id];
+      if (!p.aside) {
+        const index = draw(
+          "aside" + id,
+          anecdotes.map((_, i) => i),
+          3,
+        );
+        p.aside = { index, due: t + (1 + rand(4)) * day };
+        msg(anecdotes[index][0], t, false, senderFor(id), false, 2400, true);
+      } else {
+        msg(
+          anecdotes[p.aside.index][1],
+          t,
+          false,
+          senderFor(id),
+          false,
+          3400,
+          true,
+        );
+        delete p.aside;
+      }
+      p.asideDay = D(t);
+    }
+    function conversationTurn(t) {
+      const id = activeStaff(),
+        p = s.people[id],
+        style = chatStyle[p.kind];
+      const waiting = s.mail.find((m) => openQuestion(m) && m.agent === id);
+      // A pending conversation pauses only routine outreach. Deadlines and notices have their own clocks.
+      if (s.mail.some((m) => m.agent === id && m.checkAt)) return true;
+      if (waiting) {
+        if (
+          !waiting.nudged &&
+          waiting.t + 4 * hour < t &&
+          !waiting.read &&
+          p.kind !== "無関心"
+        ) {
+          waiting.nudged = true;
+          msg(
+            "さっき送った件、届いてるか？",
+            t,
+            false,
+            senderFor(id),
+            false,
+            2000,
+            true,
+          );
+          s.mail[0].context = waiting.x;
+        }
+        return true;
+      }
+      if (
+        s.mail.some(
+          (m) => m.agent === id && (m.seenAt > t || (m.t > t && m.inReplyTo)),
+        )
+      )
+        return true;
+      const next = p.conversations?.find(
+        (x) => x.next && !x.closed && !x.asked && x.due <= t,
+      );
+      if (next) {
+        next.asked = true;
+        privateQuestion(id, t, next, true);
+        return true;
+      }
+      const oldTopic = p.conversations?.find((x) => x.remind <= t);
+      if (oldTopic) {
+        delete oldTopic.remind;
+        msg(
+          "そういえば、前にこの話をしたよね。あのときは「" +
+            oldTopic.last +
+            "」って言ってたけど、今も同じ？",
+          t,
+          true,
+          senderFor(id),
+          false,
+          3300,
+          true,
+        );
+        Object.assign(s.mail[0], {
+          personal: { topic: oldTopic.topic, revisit: true },
+          context: oldTopic.answeredQuestion,
+          recalled: true,
+        });
+        return true;
+      }
+      if (
+        p.aside?.due <= t ||
+        (!p.aside && p.asideDay !== D(t) && rand(100) < Math.ceil(style[0] / 2))
+      ) {
+        anecdote(id, t);
+        return true;
+      }
+      if (p.chatDay !== D(t) && rand(100) < style[0]) {
+        const available = (s.stories ?? storyDefaults.slice(1)).filter(
+          (row) => !p.conversations?.some((c) => c.topic === row[0]),
+        );
+        if (available.length) {
+          privateQuestion(id, t, pick(available));
+          return true;
+        }
+      }
+      if (p.draftDay !== D(t) && rand(100) < style[2]) {
+        p.draftDay = D(t);
+        deletedDraft(id, t);
+        return true;
+      }
+      return false;
+    }
+    function statement(month) {
+      const a = summary(month);
+      const rows = [];
+      let prior = Number(s.debt);
+      for (const [t, x, n] of [...s.log].reverse()) {
+        const delta = n - prior;
+        prior = n;
+        if (!delta || date(t).slice(0, 7) !== month) continue;
+        rows.push(
+          "<tr><td>" +
+            esc(stamp(t)) +
+            "<br>" +
+            esc(x) +
+            "</td><td>" +
+            (delta > 0 ? "+" : "−") +
+            yen(Math.abs(delta)) +
+            "</td><td>" +
+            yen(n) +
+            "</td></tr>",
+        );
+      }
+      return (
+        '<details class="statement"><summary>' +
+        esc(month) +
+        "　月次取引明細書</summary><p>" +
+        esc(s.lender) +
+        "　発行<br>" +
+        esc(s.borrower) +
+        " 様</p>" +
+        [
+          ["月初残高", a.start],
+          ["当月利息", a.interest],
+          ["罰金", a.fines],
+          ["罰金取消", a.cancel],
+          ["返済額", a.paid],
+          ["月末残高", a.end],
+        ]
+          .map(
+            ([k, v]) =>
+              '<div class="stat"><span>' +
+              k +
+              "</span><b>" +
+              yen(v) +
+              "</b></div>",
+          )
+          .join("") +
+        '<div style="overflow:auto"><table><thead><tr><th>日時・摘要</th><th>増減</th><th>残高</th></tr></thead><tbody>' +
+        rows.join("") +
+        "</tbody></table></div></details>"
+      );
+    }
+
     function routineContact(t) {
+      if (conversationTurn(t)) return;
       const who = sender(),
         p = s.people[who === senderFor("deputy") ? "deputy" : "lead"];
+      if (s.mail.some((m) => m.who === who && openQuestion(m))) return;
       const h = +date(t).slice(11, 13),
         band = h < 6 ? 3 : h < 12 ? 0 : h < 18 ? 1 : 2;
       let mode = draw(
@@ -7432,6 +7998,22 @@ ${[
         line = draw("hour" + band, poolFor("時間帯・" + bands[band]), 5);
       else line = phrase(p, 0);
       msg(line, t, true, who, false, 1200 + rand(6000), true);
+      classifyRoutine(s.mail[0], line);
+    }
+    function classifyRoutine(m, line) {
+      line = line.split("。").at(-1) || line;
+      m.routine = true;
+      if (
+        /残額|いくら|金額|残り|入金予定額/.test(line) &&
+        !line.includes("予定は")
+      ) {
+        m.topic = "amount";
+        m.balanceAtSend = s.left;
+      } else if (/困って|気になること|分からない|不明な点/.test(line))
+        m.topic = "help";
+      else if (/何時|いつ|見通し|予定|進ん|どうする|どこまで/.test(line))
+        m.topic = "plan";
+      else if (/明細|通帳|確認し|見た/.test(line)) m.topic = "ledger";
     }
     function newPerson(base) {
       return {
@@ -7473,6 +8055,62 @@ ${[
       p.pressure = Math.min(4, Math.max(-2, p.pressure + n));
     }
     function optionsFor(m) {
+      if (m.personal?.revisit)
+        return [
+          ["same", "今も同じです"],
+          ["different", "今は変わりました"],
+          ["skip", "その話はしたくありません"],
+        ];
+      if (m.personal)
+        return [
+          ...(m.personal.second
+            ? [
+                ["yes", "はい"],
+                ["nope", "いいえ"],
+                ["depends", "時と場合によります"],
+              ]
+            : [
+                ["a", m.personal.row[2]],
+                ["b", m.personal.row[5]],
+              ]),
+          ["skip", "その話はしたくありません"],
+        ];
+      if (m.routine && m.topic === "amount")
+        return [
+          [
+            "amount",
+            m.balanceAtSend
+              ? "今日の残りは" + yen(m.balanceAtSend) + "です"
+              : "今日の分は返済しました",
+          ],
+          ["short", "今日中の返済は難しそうです"],
+          ["wait", "もう少し待ってください"],
+        ];
+      if (m.routine && m.topic === "help")
+        return [
+          ["clear", "今のところ大丈夫です"],
+          ["unsure", "あといくら返せばいいか分かりません"],
+          ["short", "時間が足りそうにありません"],
+        ];
+      if (m.routine && m.topic === "ledger")
+        return [
+          ["checked", "明細を確認しました"],
+          ["unsure", "残額を教えてください"],
+          ["soon", "1時間以内に確認します"],
+        ];
+      if (m.routine && m.topic === "plan")
+        return [
+          ["soon", "1時間以内に進み具合を報告します"],
+          ["later", "3時間後に報告します"],
+          ["undecided", "まだ予定が決まっていません"],
+          ["no", "答えられません"],
+        ];
+      if (m.checkBack)
+        return [
+          ["done", "予定どおり進んでいます"],
+          ["behind", "遅れています"],
+          ["sorry", "まだ手をつけていません"],
+        ];
       const choices = {
         ok: "確認しました",
         wait: "もう少し待ってください",
@@ -7610,10 +8248,7 @@ ${[
       m.choice = key;
       m.reply = text;
       m.sent = t;
-      const id =
-          s.team === "組織" && !s.returnDay
-            ? m.agent || activeStaff()
-            : activeStaff(),
+      const id = m.agent || activeStaff(),
         p = s.people[id],
         who = senderFor(id);
       const tough = ["no", "protest", "excuse"].includes(key),
@@ -7631,7 +8266,66 @@ ${[
             ? (2 + rand(150)) * 60000
             : 500,
         ]);
+      if (["soon", "later", "undecided", "short"].includes(key))
+        m.seenAt = Math.min(m.seenAt, t + 12000);
       const at = m.seenAt;
+      if (
+        m.personal ||
+        m.checkBack ||
+        [
+          "soon",
+          "later",
+          "undecided",
+          "amount",
+          "short",
+          "clear",
+          "unsure",
+          "checked",
+        ].includes(key)
+      ) {
+        m.recalled = true;
+        if (m.personal) respondPersonal(m, key, id, at);
+        else {
+          const delay =
+            key === "soon"
+              ? 1
+              : key === "later"
+                ? 3
+                : key === "undecided"
+                  ? 2
+                  : 0;
+          const lines = {
+            amount:
+              m.balanceAtSend === s.left
+                ? "合ってる。確認できたよ。"
+                : s.left
+                  ? "今は残り" + yen(s.left) + "だよ。最新の明細を見て。"
+                  : "入金は確認した。今日の分は終わってるよ。",
+            checked: "確認できたならいい。次に入金したら、もう一度見ておいて。",
+            clear: "そうか。じゃあ、この件はここまでにしよう。",
+            unsure: s.left
+              ? "今日の分はあと" + yen(s.left) + "。借金の総額とは別だからね。"
+              : "今日の分はもう返せてるよ。通帳で確認できるからね。",
+            short:
+              addressLevel() === 0
+                ? "まずは予定を整理しよう。あとで状況を聞かせて。"
+                : "分かった。期限は変えない。あとで進み具合を聞く。",
+            soon: "分かった。一時間後に進み具合を聞くよ。",
+            later: "じゃあ三時間後に。今の話、覚えておくからね。",
+            undecided: "じゃあ、二時間後にまた聞くよ。",
+            done: "順調なんだね。じゃあ、この件はここまでにしよう。",
+            behind: "遅れてるんだな。残り時間を確認しておけ。",
+            sorry: "まだ始めてないのか。今から間に合うか考えろ。",
+          };
+          msg(lines[key], at, false, who, false, 3000 + rand(4500), true);
+          Object.assign(s.mail[0], { context: m.x, inReplyTo: m.uid });
+          if (delay || key === "short") m.checkAt = t + (delay || 1) * hour;
+        }
+        save();
+        render();
+        bottom();
+        return;
+      }
       if (tough) {
         p.strikes++;
         if (rand(15) < level + p.strikes) {
@@ -7651,7 +8345,10 @@ ${[
       ) {
         s.calls.unshift([at + 2300, 1, who, !!m.quota, "", id]);
       } else if (roll >= (p.kind === "無関心" ? 45 : 18)) {
-        const again = (m.depth || 0) < 2 && rand(12) < level + 1;
+        const again =
+          !s.mail.some((x) => x.agent === id && openQuestion(x)) &&
+          (m.depth || 0) < 2 &&
+          rand(12) < level + 1;
         const delay = roll < 36 ? 18000 : 2600 + rand(4600);
         let line =
           m.failure && key === "report"
@@ -7675,6 +8372,8 @@ ${[
             ]) + line;
         msg(line, at + rand(2500), false, who, false, delay);
         const r = s.mail[0];
+        r.context = m.x || m.quote || text;
+        r.inReplyTo = m.uid || "outbox";
         if (delay > 10000) {
           r.typing = r.t - delay;
           r.edges = [4000, 7000, 9800, 14500].map((x) => r.typing + x);
@@ -7694,6 +8393,7 @@ ${[
       }
       if (m.recall)
         s.followUp = {
+          agent: id,
           at: at + (2 + rand(5)) * hour,
           line:
             "前回の「" +
@@ -7815,8 +8515,12 @@ ${[
     });
     const time = (t) => japanClock.format(new Date(Number(t))) + " JST";
     function thread(t) {
-      if (s.mail.length && !s.mail.some((m) => m.pin))
-        s.mail[s.mail.length - 1].pin = true;
+      if (!s.mail.some((m) => m.pin)) {
+        const first = s.mail.findLast(
+          (m) => !m.withdrawn && !m.removeAt && m.t <= t,
+        );
+        if (first) first.pin = true;
+      }
       const deals = new Map(
         s.mail.flatMap((m, i) => (m.deal?.last ? [[m.deal.last, i]] : [])),
       );
@@ -7852,14 +8556,18 @@ ${[
             " ・ " +
             time(m.t) +
             '</small><div class="bubble">' +
+            quoteLabel(m.context) +
             (m.customLine
               ? "<span data-original>" + esc(m.x) + "</span>"
               : esc(m.x)) +
             "</div>" +
             choices +
-            btn("↪ 返信", "quoteMessage(" + i + ")", "quoteAction") +
+            (m.withdrawn || m.removeAt
+              ? ""
+              : btn("↪ 返信", "quoteMessage(" + i + ")", "quoteAction")) +
             (m.eventKind === "monthly"
-              ? btn(
+              ? statement(isoDay(D(m.t) - 1).slice(0, 7)) +
+                btn(
                   "この月のレポートを見る",
                   "selectedMonth='" +
                     isoDay(D(m.t) - 1).slice(0, 7) +
@@ -7940,6 +8648,19 @@ ${[
               "pin",
             )
           : "") +
+        s.mail
+          .map((m, i) =>
+            openQuestion(m) && m.t <= t
+              ? btn(
+                  "↪ " + esc(m.who) + "　" + esc(m.x.slice(0, 26)) + "…",
+                  "jump(" + i + ")",
+                  "quoteAction",
+                )
+              : "",
+          )
+          .filter(Boolean)
+          .slice(0, 3)
+          .join("") +
         '<div class="thread">' +
         events
           .sort((a, b) => a[0] - b[0])
@@ -8232,8 +8953,15 @@ ${[
         ]),
       );
       const editing = document.activeElement;
+      const openStatements = new Set(
+        [...app.querySelectorAll(".statement[open] summary")].map(
+          (n) => n.textContent,
+        ),
+      );
       app.innerHTML = view();
       refreshWords();
+      for (const el of app.querySelectorAll(".statement summary"))
+        if (openStatements.has(el.textContent)) el.parentElement.open = true;
       refreshNotices();
       for (const [k, data] of forms) {
         const form = app.querySelector('form[data-contact="' + k + '"]');
