@@ -1979,6 +1979,427 @@
         ],
       },
     };
+    const defaultAddressRows = [
+      [
+        "段階",
+        "未達日数の下限",
+        "呼び方",
+        "直近14日間（今日を除く）",
+        "{呼び名}は担当者タブで設定",
+        "呼び方は自由に変更できます",
+      ],
+      ["1", "0", "{呼び名}ちゃん"],
+      ["2", "1", "{呼び名}"],
+      ["3", "3", "お前"],
+      ["4", "5", "管理番号07"],
+      [
+        "性格",
+        "段階",
+        "連絡①",
+        "連絡②",
+        "了承",
+        "延期",
+        "異議・謝罪",
+        "追加質問",
+      ],
+      [
+        "高圧的",
+        "1",
+        "今日は何から始める？　迷ってるなら一緒に決めよう。",
+        "無理な予定は立てるなよ。今日は何時なら動けそうだ？",
+        "分かった。困ったら早めに言えよ。",
+        "待ってやりたいが、期限は変えられない。今できることから考えよう。",
+        "事情は分かった。次にどうするか、一緒に考えよう。",
+        "次は何時なら連絡できそうだ？",
+      ],
+      [
+        "高圧的",
+        "2",
+        "今日の予定を聞かせてくれ。",
+        "明細は見たか？　分からないところはあるか？",
+        "分かった。頼んだぞ。",
+        "期限はそのままだ。間に合わせてくれ。",
+        "話は聞いた。次は頼むぞ。",
+        "次は何時に連絡できる？",
+      ],
+      [
+        "高圧的",
+        "3",
+        "今日の分、どうするつもりだ？",
+        "返済の見通しは立ってるんだろうな？",
+        "そう言ったな。忘れるなよ。",
+        "待たない。期限はもう伝えたはずだ。",
+        "言いたいことはそれだけか？",
+        "次は何時だ。はっきり言え。",
+      ],
+      [
+        "高圧的",
+        "4",
+        "今日中にいくら返せる。金額だけ答えろ。",
+        "今の残額を言え。通帳を見ながらでいい。",
+        "その言葉、取り消せないぞ。",
+        "却下だ。二度は言わない。",
+        "もういい。結果で示せ。",
+        "時刻を言え。今ここで決めろ。",
+      ],
+      [
+        "冷酷",
+        "1",
+        "今日の予定を聞こう。難しいところがあれば、先に整理しておこう。",
+        "明細は手元にあるか？　一緒に確認しよう。",
+        "分かった。早めに知らせてくれて助かった。",
+        "期限は変えられないが、段取りは相談に乗る。",
+        "事情は分かった。順に片づけよう。",
+        "次に連絡できる時間を教えてくれ。",
+      ],
+      [
+        "冷酷",
+        "2",
+        "今日の見通しを聞かせてくれ。",
+        "残額を確認したか？",
+        "確認した。",
+        "期日は変えられない。",
+        "事情は聞いた。",
+        "次はいつだ？",
+      ],
+      [
+        "冷酷",
+        "3",
+        "今日の残額を答えろ。",
+        "報告はこれで全部か。",
+        "聞いたぞ。",
+        "延期は認めない。",
+        "それで結論は変わらない。",
+        "次は結果だけでいい。",
+      ],
+      [
+        "冷酷",
+        "4",
+        "入金予定額を答えろ。",
+        "未払い分を確認しろ。",
+        "記録した。",
+        "却下する。",
+        "判断は変えない。",
+        "報告時刻を指定しろ。",
+      ],
+      [
+        "嫌味",
+        "1",
+        "今日はどんな予定？　詰め込みすぎてないよね？",
+        "通帳、一緒に見ようか。数字ばかりで疲れるでしょ？",
+        "そうそう。話が早くて助かるよ。",
+        "もう少し時間が欲しいよね。でも期限は変えられないんだ。",
+        "そっか。早めに聞けてよかったよ。",
+        "次は何時ごろなら大丈夫そう？",
+      ],
+      [
+        "嫌味",
+        "2",
+        "今日の予定、こっちにも教えてくれる？",
+        "通帳を開く時間くらいはあるよね？",
+        "いい返事だね。",
+        "待つのはいつもこっちだね。",
+        "なるほど。そういう話か。",
+        "それで、次はいつ？",
+      ],
+      [
+        "嫌味",
+        "3",
+        "まさか、今日も予定だけで終わらないよね？",
+        "通帳を開くのに何分かかるのかな？",
+        "返事だけなら早いね。",
+        "こっちの時計だけ止めておこうか？",
+        "その説明で残高が減るといいね。",
+        "今度は何時って言うのかな？",
+      ],
+      [
+        "嫌味",
+        "4",
+        "今日は数字の話だけにしようか。いくら返せる？",
+        "通帳の一番上、読めるよね？",
+        "言ったね。覚えておこう。",
+        "そのお願い、何度聞けばいいのかな。",
+        "よく分かったよ。で、金額は？",
+        "次の時刻だけでいいよ。話が長くなるからね。",
+      ],
+      [
+        "気分屋",
+        "1",
+        "ねえ、今日はどんな感じ？　今ならゆっくり聞けるよ。",
+        "ちょうど手が空いたんだ。予定、一緒に考えようか？",
+        "うん、ありがとう。ちょっと安心した。",
+        "待ってあげたいんだけどね。今日は間に合わせよう。",
+        "そっか。じゃあ、ここからどうするか考えようよ。",
+        "そうだ、次はいつ話せそう？",
+      ],
+      [
+        "気分屋",
+        "2",
+        "今ちょっといい？　今日の予定は？",
+        "ふと思い出したんだけど、明細は見た？",
+        "うん、分かった。",
+        "今日は待てないな。",
+        "ああ、そういうことか。",
+        "あ、次は何時？",
+      ],
+      [
+        "気分屋",
+        "3",
+        "今なら聞く。どうするの？",
+        "やっぱり気になる。今日の分は？",
+        "ふうん。もういいよ。",
+        "今日は待つ気ないから。",
+        "今はその話、聞きたくない。",
+        "で、次はいつなの？",
+      ],
+      [
+        "気分屋",
+        "4",
+        "気が変わった。今すぐ残額を教えて。",
+        "長い話はいいから、いくら返せるの？",
+        "もう聞いた。",
+        "無理。話は終わり。",
+        "もういい。結果だけ送って。",
+        "時間だけ言って。",
+      ],
+      [
+        "事務的",
+        "1",
+        "本日のご予定を伺えますか。ご不明な点は一緒に確認しましょう。",
+        "明細はご覧になれましたか。分かりにくい箇所があればご案内します。",
+        "ありがとうございます。確認できました。",
+        "期限の延長はできませんが、手順をご案内できます。",
+        "ご事情をお聞かせいただき、ありがとうございます。",
+        "次にご連絡いただける時間を教えてください。",
+      ],
+      [
+        "事務的",
+        "2",
+        "本日の予定をお知らせください。",
+        "本日の明細はご確認いただけましたか。",
+        "ご連絡ありがとうございます。",
+        "期日までにお支払いください。",
+        "ご事情は承りました。",
+        "次回のご連絡は何時になりますか。",
+      ],
+      [
+        "事務的",
+        "3",
+        "今日の予定を報告してください。",
+        "残額を確認しましたか。",
+        "確認しました。",
+        "延期は認められません。",
+        "決定に変更はありません。",
+        "次の報告時刻を答えてください。",
+      ],
+      [
+        "事務的",
+        "4",
+        "本日分の入金予定額を回答してください。",
+        "未払い分の報告を求めます。",
+        "受理しました。",
+        "申請を却下します。",
+        "処理を続行します。",
+        "次回の報告時刻を指定してください。",
+      ],
+      [
+        "偽善的",
+        "1",
+        "今日はどんな予定かな？　一緒に無理のない順番を考えようね。",
+        "一人で抱え込んでない？　困ったことがあったら話してね。",
+        "うん、教えてくれてありがとう。",
+        "待ってあげたいけど、後で大変になるよね。今日のうちに済ませよう。",
+        "話してくれてありがとう。次は一緒に気をつけようね。",
+        "次は何時ごろなら連絡できそうかな？",
+      ],
+      [
+        "偽善的",
+        "2",
+        "今日の予定は自分で決められたかな？",
+        "忘れないうちに通帳を見ておこうね。",
+        "うん。約束だよ。",
+        "今日のことは今日のうちにね。",
+        "気持ちは分かったよ。",
+        "次はどうするんだっけ？",
+      ],
+      [
+        "偽善的",
+        "3",
+        "約束の時間、覚えてるよね？",
+        "あといくらか、自分で言えるよね？",
+        "言ったからには守ろうね。",
+        "ここで待ったら、また先延ばしにするでしょ？",
+        "話しただけでは終わらないよ。",
+        "次は何時か、自分で決めて。",
+      ],
+      [
+        "偽善的",
+        "4",
+        "今日の残額、間違えずに答えてね。",
+        "いくら返すかだけ答えようね。",
+        "ちゃんと記録したからね。",
+        "今回は認めないよ。分かるよね？",
+        "もう説明はいいから、結果を見せてね。",
+        "時間だけでいいよ。答えられるよね？",
+      ],
+      [
+        "執念深い",
+        "1",
+        "後で慌てないように、今日の予定を一緒に確認しようか。",
+        "昨日から変わったことはある？　こっちでも控えておくよ。",
+        "ありがとう。忘れないようにメモしておくよ。",
+        "期限は動かせないんだ。もう一度、予定を見直そう。",
+        "分かった。今の話も覚えておくよ。",
+        "次は何時ごろ？　その時間を空けておくよ。",
+      ],
+      [
+        "執念深い",
+        "2",
+        "今日の予定を教えてくれ。控えておく。",
+        "前に聞いた予定から変更はあるか？",
+        "今の返事は残しておく。",
+        "最初に決めた期限のままだ。",
+        "事情は記録しておく。",
+        "次の報告は何時だ？",
+      ],
+      [
+        "執念深い",
+        "3",
+        "前に言ったこと、覚えてるか？",
+        "通帳と報告を見比べてる。言い忘れはないな？",
+        "返事の時刻も控えた。",
+        "期限ならここに残ってる。変えないぞ。",
+        "その言い方も覚えておく。",
+        "後で照らし合わせる。次は何時だ？",
+      ],
+      [
+        "執念深い",
+        "4",
+        "記録を開いた。今日の入金予定額を言え。",
+        "履歴は全部残ってる。今日の予定を答えろ。",
+        "今の一言も残した。",
+        "延期は却下だ。申請の記録は残す。",
+        "前の返事と並べて残しておく。",
+        "時刻を言え。一分単位で記録する。",
+      ],
+      [
+        "無関心",
+        "1",
+        "今日はどう？　困ってるなら聞くよ。",
+        "明細、見られた？　分からなければ言って。",
+        "うん、ありがとう。",
+        "待てないけど、相談なら聞くよ。",
+        "そっか。分かったよ。",
+        "次はいつなら大丈夫？",
+      ],
+      [
+        "無関心",
+        "2",
+        "今日はどうする？",
+        "残りは見た？",
+        "了解。",
+        "今日は無理。",
+        "そうか。",
+        "次はいつ？",
+      ],
+      [
+        "無関心",
+        "3",
+        "予定は？",
+        "報告はそれだけか？",
+        "見た。",
+        "待たない。",
+        "それで？",
+        "何時だ？",
+      ],
+      [
+        "無関心",
+        "4",
+        "金額は？",
+        "残額を言え。",
+        "確認した。",
+        "却下。",
+        "変更なし。",
+        "時刻は？",
+      ],
+    ];
+    function parseAddress(rows) {
+      const levels = [],
+        tones = {};
+      if (
+        rows.length !== 38 ||
+        rows[0][2] !== "呼び方" ||
+        rows[5].join() !== defaultAddressRows[5].join()
+      )
+        throw Error("呼び方と口調の見出しと行数を確認してください。");
+      for (let i = 1; i <= 4; i++) {
+        const [n, min, name] = rows[i];
+        if (
+          +n !== i ||
+          !/^\d+$/.test(min) ||
+          +min > 14 ||
+          (i === 1 ? +min !== 0 : +min <= levels.at(-1).min) ||
+          !name?.trim() ||
+          name.length > 60
+        )
+          throw Error(
+            "呼び方と口調 " +
+              (i + 1) +
+              "行目の未達日数か呼び方を確認してください。",
+          );
+        levels.push({ min: +min, name: name.trim() });
+      }
+      for (const [i, row] of rows.slice(6).entries()) {
+        const [kind, n, ...texts] = row,
+          key = kind + n;
+        if (
+          !defaultAddressRows
+            .slice(6)
+            .some((r) => r[0] === kind && r[1] === String(n)) ||
+          tones[key] ||
+          texts.length !== 6 ||
+          texts.some((x) => !x?.replaceAll("|", "").trim() || x.length > 400)
+        )
+          throw Error(
+            "呼び方と口調 " +
+              (i + 7) +
+              "行目の性格・段階・本文を確認してください。",
+          );
+        tones[key] = texts;
+      }
+      return { levels, tones };
+    }
+    const defaultAddress = parseAddress(defaultAddressRows);
+    let balanceCache;
+    function addressLevel() {
+      if (!s?.log) return 0;
+      if (
+        balanceCache?.log !== s.log ||
+        balanceCache.day !== s.day ||
+        balanceCache.size !== s.log.length
+      ) {
+        const totals = dailyBalances();
+        let missed = 0;
+        for (let i = 1; i <= 14; i++) if (totals[s.day - i] > 0) missed++;
+        balanceCache = { log: s.log, day: s.day, size: s.log.length, missed };
+      }
+      return (s.address ?? defaultAddress).levels.findLastIndex(
+        (x) => balanceCache.missed >= x.min,
+      );
+    }
+    function addressName() {
+      const template = (s.address ?? defaultAddress).levels[addressLevel()]
+        .name;
+      const base =
+        (s.nickname && s.nickname !== "あんた"
+          ? s.nickname
+          : s.borrower?.trim().split(/\s+/u).at(-1)) || "あなた";
+      const name = base.replace(/(.+?)(ちゃん|さん|様)$/u, "$1");
+      return fillReflection(template, { 呼び名: name });
+    }
+    function toneRow(p) {
+      return (s.address ?? defaultAddress).tones[p.kind + (addressLevel() + 1)];
+    }
     function alias() {
       return s?.nickname || "あんた";
     }
@@ -3055,12 +3476,8 @@
       }
     }
 
-    function calendar() {
-      const now = new Date(s.day * day),
-        y = now.getUTCFullYear(),
-        m = now.getUTCMonth() + monthOffset;
-      const first = new Date(Date.UTC(y, m, 1)),
-        totals = {};
+    function dailyBalances() {
+      const totals = {};
       let prev = +s.debt;
       for (let [t, x, n] of [...s.log].reverse()) {
         let diff = n - prev;
@@ -3069,6 +3486,14 @@
         else if (diff < 0 && !x.startsWith("取引・罰金取消") && D(t) in totals)
           totals[D(t)] += diff;
       }
+      return totals;
+    }
+    function calendar() {
+      const now = new Date(s.day * day),
+        y = now.getUTCFullYear(),
+        m = now.getUTCMonth() + monthOffset;
+      const first = new Date(Date.UTC(y, m, 1)),
+        totals = dailyBalances();
       let cells =
         [..."日月火水木金土"]
           .map((x) => "<strong>" + x + "</strong>")
@@ -3722,7 +4147,7 @@ ${[
         担当者: staffName(agent),
         副担当: staffName(agent === "lead" ? "deputy" : "lead"),
         本名: s.borrower,
-        呼び名: alias(),
+        呼び名: addressName(),
         貸主: s.lender,
         残高: yen(s.bal),
       };
@@ -4325,8 +4750,17 @@ ${[
         q.append("ranges", "'言い回し'!A:E");
         const noTags = q.toString();
         q.append("ranges", "'タグ一覧'!A:B");
+        const noAddress = q.toString();
+        q.append("ranges", "'呼び方と口調'!A1:H38");
         let response = await getRanges(q);
         let data = await response.json();
+        if (
+          response.status === 400 &&
+          data.error?.message?.includes("呼び方と口調")
+        ) {
+          response = await getRanges(noAddress);
+          data = await response.json();
+        }
         if (
           response.status === 400 &&
           data.error?.message?.includes("タグ一覧")
@@ -4404,6 +4838,13 @@ ${[
         if (scenes) book.scenes = scenes;
         const tags = readTags(data);
         if (tags) book.tags = tags;
+        const range =
+          data.valueRanges[
+            Object.keys(bookHeaders).length +
+              Object.keys(wordingTabs).length +
+              2
+          ];
+        if (range) book.address = parseAddress(range.values || []);
         const changes = readWording(data);
         if (changes) book.wording = changes;
         if (!s) {
@@ -5723,13 +6164,15 @@ ${[
       if (fresh) {
         interest(t);
         msg(
-          "担当・" +
+          "担当の" +
             staffName("lead") +
-            "。" +
-            voices[s.people.lead.kind][0] +
-            (s.people.lead.kind === "事務的"
-              ? "本日の金額は確認済みですか？"
-              : "今日の分、いくらか確認したか？"),
+            (["高圧的", "冷酷", "執念深い"].includes(s.people.lead.kind)
+              ? "だ。"
+              : "です。") +
+            toneRow(s.people.lead)[0]
+              .split("|")
+              .find((x) => x.trim())
+              .trim(),
           t,
           true,
           senderFor("lead"),
@@ -5762,6 +6205,7 @@ ${[
     }
     function speakerTags(agent) {
       return {
+        呼び名: addressName(),
         担当者: staffName(agent),
         副担当: staffName(agent === "lead" ? "deputy" : "lead"),
       };
@@ -5800,10 +6244,11 @@ ${[
       }
       if (
         (ask || x.startsWith("読んだ")) &&
+        !x.startsWith(addressName() + "、") &&
         !x.startsWith(alias() + "、") &&
-        !x.startsWith("{呼び名}")
+        !/[{｛]呼び名[}｝]/u.test(x)
       )
-        x = alias() + "、" + x;
+        x = addressName() + "、" + x;
       s.mail.unshift({
         uid: crypto.randomUUID?.() ?? due + "-" + s.mail.length,
         topic: ask && /予定|進み具合/.test(x) ? "plan" : "",
@@ -6859,10 +7304,80 @@ ${[
         "で、次は？|続きは？|ほかには？",
       ],
     };
+    // Shared alternatives keep repeated replies from sounding identical.
+    const toneAlternatives = [
+      [
+        "今日の見通しはいかがですか？",
+        "ありがとうございます。助かります。",
+        "期限は変えられませんが、事情は伺います。",
+        "お話は分かりました。",
+        "次は何時ごろご連絡いただけますか？",
+      ],
+      [
+        "今日はどう？　予定どおりに進みそう？",
+        "分かったよ。知らせてくれてありがとう。",
+        "待つのは難しいんだ。今のうちに段取りを考えよう。",
+        "言いにくかったよね。話してくれてありがとう。",
+        "この後の予定も聞いていい？",
+      ],
+      [
+        "今日の分、確認した？",
+        "分かった。",
+        "期限は変わらないよ。",
+        "言いたいことは分かった。",
+        "この後はどうする？",
+      ],
+      [
+        "今日中に返す金額を言え。",
+        "聞いた。",
+        "延期は認めない。",
+        "話はそこまでだ。",
+        "次はいつ報告する？",
+      ],
+      [
+        "残額の確認は済んだか。",
+        "記録を残す。",
+        "期日の変更は認めない。",
+        "結論は変わらない。",
+        "次の時刻は？",
+      ],
+    ];
     function phrase(p, k) {
-      const choices = poolFor(p.kind + "・" + talkTypes[k]);
+      const key = p.kind + "・" + talkTypes[k];
+      const original = standards()[key].map((row) => row[0]);
+      const pool = poolFor(key);
+      const custom = pool.filter((x) => !original.includes(x));
+      const level = addressLevel(),
+        row = toneRow(p);
+      const selected = (k ? [row[k + 1]] : row.slice(0, 2)).flatMap((text) =>
+        text
+          .split("|")
+          .map((x) => x.trim())
+          .filter(Boolean),
+      );
+      const edited = row.some(
+        (x, i) =>
+          (!k ? i < 2 : i === k + 1) &&
+          x !== defaultAddress.tones[p.kind + (level + 1)][i],
+      );
+      if (!edited) {
+        if (
+          level === 2 ||
+          (level === 1 && ["事務的", "無関心"].includes(p.kind))
+        )
+          selected.push(...pool);
+        else if (p.kind === "事務的") selected.push(toneAlternatives[0][k]);
+        else if (!["偽善的", "気分屋", "嫌味"].includes(p.kind) || level < 2)
+          selected.push(toneAlternatives[level + 1][k]);
+        else selected.push(...pool);
+      }
+      const choices = [
+        ...new Set(
+          custom.length === pool.length ? custom : [...custom, ...selected],
+        ),
+      ];
       return draw(
-        "talk" + p.kind + k,
+        "talk" + p.kind + k + ":" + level,
         choices,
         Math.max(1, choices.length - 2),
       );
@@ -6887,7 +7402,26 @@ ${[
       if (mode === "school" && s.lastSchoolLine === schoolLine(t))
         mode = "time";
       let line;
-      if (mode === "ledger")
+      if (addressLevel() === 0 && mode === "school") {
+        const vacation = vacationOn(D(t));
+        line = vacation
+          ? vacationLabel(vacation) +
+            "中の予定、決まってる？　無理のない範囲で教えてね。"
+          : phrase(p, 0);
+      } else if (addressLevel() === 0 && mode === "time") {
+        const key = "時間帯・" + bands[band];
+        const custom = poolFor(key).filter(
+          (x) => !standards()[key].some((r) => r[0] === x),
+        );
+        line = custom.length
+          ? draw("personal" + band, custom)
+          : [
+              "おはよう。今日の予定、一緒に確認しようか。",
+              "お昼は食べた？　午後の予定を聞かせてね。",
+              "今日もお疲れさま。今のところ、困ってることはない？",
+              "まだ起きてる？　今日の予定で気になることはある？",
+            ][band];
+      } else if (mode === "ledger")
         line =
           (s.left ? "本日の残り　" + yen(s.left) : "本日分　入金確認済み") +
           "。" +
@@ -7127,7 +7661,12 @@ ${[
                 ? "記録した。"
                 : "事情は聞いた。結果は変わらないぞ。"
             : phrase(p, key === "wait" ? 2 : tough || key === "sorry" ? 3 : 1);
-        if (repeat && rand(2) && !["事務的", "偽善的"].includes(p.kind))
+        if (
+          addressLevel() > 0 &&
+          repeat &&
+          rand(2) &&
+          !["事務的", "偽善的"].includes(p.kind)
+        )
           line =
             draw("repeat", [
               "前と同じだな。",
