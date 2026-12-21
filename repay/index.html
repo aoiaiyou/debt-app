@@ -4806,6 +4806,7 @@ ${[
         q.append("ranges", "'雑用'!A1:N501");
         q.append("ranges", "'待ち合わせ'!H1:O501");
         q.append("ranges", "'待ち合わせ'!Q1:S501");
+        q.append("ranges", "'待ち合わせ'!V1:Y501");
         let response = await getRanges(q);
         let data = await response.json();
         if (response.status === 400 && data.error?.message?.includes("雑用")) {
@@ -4973,6 +4974,10 @@ ${[
           data.valueRanges[routeStart]?.values,
           data.valueRanges[routeStart + 1]?.values,
         );
+        if (book.routes)
+          book.routes.hotels = readHotels(
+            data.valueRanges[routeStart + 2]?.values,
+          );
         const changes = readWording(data);
         if (changes) book.wording = changes;
         if (!s) {
@@ -7368,6 +7373,64 @@ ${[
       let n = rand(weights.reduce((a, b) => a + b, 0));
       return weights.findIndex((w) => (n -= w) < 0);
     }
+    function readHotels(rows = []) {
+      if (!rows.length) return [];
+      if (rows[0].join("|") !== "地域|区分|ホテル名|部屋番号")
+        throw Error("待ち合わせのV〜Y列の見出しを確認してください。");
+      const hotels = [];
+      for (const [i, row] of rows.entries()) {
+        if (!i || !row.some(Boolean)) continue;
+        const [region, type, name, raw] = row.map((v) =>
+          String(v ?? "").trim(),
+        );
+        const numbers = raw ? raw.split("|").map((v) => v.trim()) : [];
+        if (
+          !["通常", "遠方"].includes(region) ||
+          !["一般ホテル", "ラブホテル"].includes(type) ||
+          !name ||
+          name.length > 100 ||
+          hotels.some(
+            (h) => h.name === name && h.region === region && h.type === type,
+          ) ||
+          numbers.length > 500 ||
+          numbers.some((v) => !/^\d{1,6}$/.test(v)) ||
+          new Set(numbers).size !== numbers.length
+        )
+          throw Error(
+            "待ち合わせ " +
+              (i + 1) +
+              "行目のV〜Y列を確認してください。部屋番号は半角数字を | で区切ってください。",
+          );
+        hotels.push({ region, type, name, numbers });
+      }
+      return hotels;
+    }
+    function hotelPlace(stop, type) {
+      if (
+        !routeEligible() ||
+        !s.routes.hotels?.length ||
+        !["一般ホテル", "ラブホテル"].includes(type)
+      )
+        return "";
+      const region = stop.mode === "遠方" ? "遠方" : "通常";
+      const hotels = s.routes.hotels.filter(
+        (h) => h.region === region && h.type === type,
+      );
+      if (!hotels.length) return "";
+      const name = draw(
+        "hotel" + region + type,
+        hotels.map((h) => h.name),
+        2,
+      );
+      const hotel = hotels.find((h) => h.name === name);
+      const { numbers } = hotel;
+      return numbers.length
+        ? name +
+            "　" +
+            draw("number" + s.routes.hotels.indexOf(hotel), numbers, 4) +
+            "号室"
+        : name;
+    }
     function pickRoute(id, mark, late) {
       const stops = s.routes.stops;
       const last = s.recent?.pickup;
@@ -7395,7 +7458,7 @@ ${[
         mark,
         meet:
           stop.mode === "バス停" ? "バス停「" + stop.name + "」" : stop.name,
-        ride: { place: room.place, air: room.air },
+        ride: { place: hotelPlace(stop, type) || room.place, air: room.air },
       };
     }
     function meetingFor(id) {
