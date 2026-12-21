@@ -7513,7 +7513,9 @@ ${[
         time = late ? "夜間" : "日中";
       const rows = s.routes.list.filter(
         (x) =>
-          (adult || x.age === "全年齢") &&
+          (adult
+            ? x.age === "成人" && x.type !== "公共"
+            : x.age === "全年齢" && x.type === "公共") &&
           (x.time === "終日" || x.time === time),
       );
       const pools = ["通常", "遠方"].map((region) => {
@@ -7535,10 +7537,7 @@ ${[
         .filter((x) => x.groups[5].length || x.weights.some(Boolean));
       if (!choices.length) return null;
       const { stop, groups, weights } = chooseStation(choices);
-      const k =
-        groups[5].length && (!weights.some(Boolean) || !rand(20))
-          ? 5
-          : weightedIndex(weights);
+      const k = adult ? weightedIndex(weights) : 5;
       const options = groups[k];
       const entry =
         options[
@@ -7629,6 +7628,23 @@ ${[
         }
       } else if (routeEligible() && stations().length) {
         s.meeting = pickRoute(id, mark, late);
+        save();
+        return s.meeting;
+      }
+      if (routeEligible()) {
+        const choices = stations().map((stop) => ({ stop }));
+        const meet = choices.length
+          ? stationLabel(chooseStation(choices).stop)
+          : "駅前";
+        const [place, air] = pick([
+          ["邸宅の離れ", "庭を望む客間に二人分の茶器が用意されている。"],
+          ["貸切の小さな映画館", "中央の二席だけにひざ掛けが用意されている。"],
+          [
+            "役員専用の応接室",
+            "革張りの椅子が二脚、低い机を挟んで向かい合っている。",
+          ],
+        ]);
+        s.meeting = { id, mark, meet, ride: { age: "成人", place, air } };
         save();
         return s.meeting;
       }
