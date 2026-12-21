@@ -7374,8 +7374,16 @@ ${[
               (i + 1) +
               "行目のH〜O列を確認してください。自宅の重みと該当する行き先が必要です。",
           );
+        if (mode !== "バス停" && !/駅(?:前|（JR）)?$/.test(name))
+          throw Error(
+            "待ち合わせ " +
+              (i + 1) +
+              "行目は駅名を「駅」まで入力してください。",
+          );
         if (weight) routes.stops.push({ name, mode, weight, weights });
       }
+      if (stops.length && !routes.stops.some((x) => x.mode !== "バス停"))
+        throw Error("待ち合わせに重みが1以上の駅を残してください。");
       return routes.stops.length ? routes : null;
     }
     function routeEligible() {
@@ -7456,8 +7464,9 @@ ${[
       const list = [];
       for (const [i, row] of rows.entries()) {
         if (!i || !row.some(Boolean)) continue;
-        const [age, type, place, air, time, region, meet = "", raw = ""] =
-          row.map((v) => String(v ?? "").trim());
+        const [age, type, place, air, time, region, , raw = ""] = row.map((v) =>
+          String(v ?? "").trim(),
+        );
         const numbers = raw ? raw.split("|").map((v) => v.trim()) : [];
         const airs = (air || "").split("|").map((v) => v.trim());
         const fail = (x) => {
@@ -7479,14 +7488,13 @@ ${[
           !["通常", "遠方", "共通"].includes(region)
         )
           fail("時間帯・地域を確認してください。");
-        if (type === "公共" && !meet)
-          fail("公共の場所には待ち合わせ場所を指定してください。");
+
         if (
           numbers.some((n) => !/^\d{1,6}$/.test(n)) ||
           new Set(numbers).size !== numbers.length
         )
           fail("部屋番号は半角数字を | で区切ってください。");
-        list.push({ age, type, place, airs, time, region, meet, numbers });
+        list.push({ age, type, place, airs, time, region, numbers });
       }
       for (const t of ["日中", "夜間"])
         if (
@@ -7508,57 +7516,39 @@ ${[
           (adult || x.age === "全年齢") &&
           (x.time === "終日" || x.time === time),
       );
-      const fixed = rows.filter((x) => x.meet);
-      const choose = (options, key) =>
+      const pools = ["通常", "遠方"].map((region) => {
+        const group = rows.filter(
+          (x) => x.region === "共通" || x.region === region,
+        );
+        return [...destinations, "公共"].map((type) =>
+          group.filter((x) => x.type === type),
+        );
+      });
+      const choices = stations()
+        .map((stop) => {
+          const groups = pools[Number(stop.mode === "遠方")];
+          const weights = stop.weights.map((w, i) =>
+            groups[i].length ? w * (late ? [10, 4, 14, 14, 8][i] : 10) : 0,
+          );
+          return { stop, groups, weights };
+        })
+        .filter((x) => x.groups[5].length || x.weights.some(Boolean));
+      if (!choices.length) return null;
+      const { stop, groups, weights } = chooseStation(choices);
+      const k =
+        groups[5].length && (!weights.some(Boolean) || !rand(20))
+          ? 5
+          : weightedIndex(weights);
+      const options = groups[k];
+      const entry =
         options[
           draw(
-            key,
+            "listed" + k + time + (stop.mode === "遠方"),
             options.map((_, i) => i),
-            3,
+            k === 5 ? (late ? 8 : 20) : 3,
           )
         ];
-      let entry, meet;
-      if (adult && (!fixed.length || rand(20))) {
-        const groups = ["通常", "遠方"].map((region) =>
-          destinations.map((type) =>
-            rows.filter(
-              (x) =>
-                !x.meet &&
-                x.type === type &&
-                (x.region === "共通" || x.region === region),
-            ),
-          ),
-        );
-        const stops = s.routes.stops
-          .map((stop) => {
-            const pools = groups[Number(stop.mode === "遠方")];
-            const weights = stop.weights.map((w, i) =>
-              pools[i].length ? w * (late ? [10, 4, 14, 14, 8][i] : 10) : 0,
-            );
-            return { stop, pools, weights };
-          })
-          .filter((x) => x.weights.some(Boolean));
-        const allowed = stops.filter((x) => x.stop.name !== s.recent?.pickup);
-        const pool = allowed.length ? allowed : stops;
-        if (pool.length) {
-          const { stop, pools, weights } =
-            pool[weightedIndex(pool.map((x) => x.stop.weight))];
-          const k = weightedIndex(weights);
-          entry = choose(pools[k], "listed" + k + (stop.mode === "遠方"));
-          (s.recent ??= {}).pickup = stop.name;
-          meet =
-            stop.mode === "バス停" ? "バス停「" + stop.name + "」" : stop.name;
-        }
-      }
-      if (!entry) {
-        const key = "fixed" + time + adult;
-        const names = [...new Set(fixed.map((x) => x.meet))];
-        meet = draw(key, names, late ? 8 : 20);
-        entry = choose(
-          fixed.filter((x) => x.meet === meet),
-          key + names.indexOf(meet),
-        );
-      }
+      const meet = stationLabel(stop);
       const { place, age, airs, numbers } = entry;
       const suffix = numbers.length
         ? "　" +
@@ -7576,13 +7566,30 @@ ${[
         },
       };
     }
+    function stations() {
+      return (s.routes?.stops || []).filter(
+        (x) => x.mode !== "バス停" && /駅(?:前|（JR）)?$/.test(x.name),
+      );
+    }
+    function stationLabel(stop) {
+      return (
+        stop.name.replace(/^(.*駅)（JR）$/, "JR$1").replace(/駅前$/, "駅") +
+        "前"
+      );
+    }
+    function chooseStation(choices) {
+      const recent = s.recent?.stations || [];
+      const avoid = recent.slice(0, Math.min(4, choices.length - 1));
+      const pool = choices.filter((x) => !avoid.includes(x.stop.name));
+      const chosen = pool[weightedIndex(pool.map((x) => x.stop.weight))];
+      (s.recent ??= {}).stations = [
+        chosen.stop.name,
+        ...recent.filter((x) => x !== chosen.stop.name),
+      ].slice(0, 4);
+      return chosen;
+    }
     function pickRoute(id, mark, late) {
-      const stops = s.routes.stops;
-      const last = s.recent?.pickup;
-      const options = stops.filter((x) => x.name !== last);
-      const pool = options.length ? options : stops;
-      const stop = pool[weightedIndex(pool.map((x) => x.weight))];
-      (s.recent ??= {}).pickup = stop.name;
+      const { stop } = chooseStation(stations().map((stop) => ({ stop })));
       const type =
         destinations[
           weightedIndex(
@@ -7601,8 +7608,7 @@ ${[
       return {
         id,
         mark,
-        meet:
-          stop.mode === "バス停" ? "バス停「" + stop.name + "」" : stop.name,
+        meet: stationLabel(stop),
         ride: { place: hotelPlace(stop, type) || room.place, air: room.air },
       };
     }
@@ -7615,11 +7621,13 @@ ${[
         "の" +
         draw("marker", poolFor("目印の品"), 12);
       if (s.routes?.list) {
-        s.meeting = listedMeeting(id, mark, late);
-        save();
-        return s.meeting;
-      }
-      if (routeEligible() && s.routes?.stops?.length) {
+        const next = listedMeeting(id, mark, late);
+        if (next) {
+          s.meeting = next;
+          save();
+          return s.meeting;
+        }
+      } else if (routeEligible() && stations().length) {
         s.meeting = pickRoute(id, mark, late);
         save();
         return s.meeting;
@@ -7632,7 +7640,11 @@ ${[
         late ? 8 : 20,
       );
       const site = places[index - (late ? 32 : 0)];
-      s.meeting = { id, index, meet: site[0], mark, site };
+      const choices = stations().map((stop) => ({ stop }));
+      const meet = choices.length
+        ? stationLabel(chooseStation(choices).stop)
+        : "駅前";
+      s.meeting = { id, index, meet, mark, site };
       save();
       return s.meeting;
     }
