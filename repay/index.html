@@ -6467,6 +6467,7 @@ ${[
         timeout: ["時間切れ", s.base, [20, 25, 30, 35, 40]],
         contact: ["定時連絡の遅れ", s.base, [3, 5, 7, 9, 11]],
         answer: ["返信内容", s.base, [3, 5, 7, 9, 11]],
+        choreLate: ["雑用の返信期限超過", s.base, [3, 5, 7, 9, 11]],
         chore: ["雑用の辞退", s.base, [3, 5, 7, 9, 11]],
         media: ["画像・動画の辞退", s.base, [3, 5, 7, 9, 11]],
         noReply: ["既読後の未返信", s.base, [3, 5, 7, 9, 11]],
@@ -6743,8 +6744,12 @@ ${[
       if (!s?.bal) return;
       let changed = ensurePeople();
       if (migrateVacation(s)) changed = true;
-      if (s.mail.some((m) => m.chore && openQuestion(m)) && expireChores(t))
-        changed = true;
+      // Older pending requests had no deadline. Give them a full reply window on upgrade.
+      for (const m of s.mail)
+        if (m.chore && openQuestion(m) && !m.chore.due) {
+          m.chore.due = t + hour;
+          changed = true;
+        }
       for (const m of s.mail.slice()) {
         if (m.remindAt <= t && openQuestion(m) && !s.job && !s.reflection) {
           remindMedia(m, t);
@@ -6805,7 +6810,9 @@ ${[
           limit = s.job ? s.job.t + hour : Infinity,
           late = midnight - hour / 2;
         const overdue = s.contacts.find((c) => !c.late);
+        const request = s.mail.find((m) => m.chore && openQuestion(m));
         let at = Math.min(
+          request?.chore.due ?? Infinity,
           midnight,
           s.nextContact,
           overdue ? overdue.at + hour : Infinity,
@@ -6817,7 +6824,9 @@ ${[
         );
         if (at > t) break;
         changed = true;
-        if (
+        if (request && at === request.chore.due) {
+          overdueChore(request, at);
+        } else if (
           at === s.nextContact &&
           at !== midnight &&
           at !== overdue?.at + hour
@@ -6913,7 +6922,7 @@ ${[
           dailyEvent(at);
           if (
             at >= t - day * 3 &&
-            !(D(at) === D(t) && slot(at).id === slot(t).id && offerChore(at))
+            !(D(at) === D(t) && slot(at).id === slot(t).id && offerChore(t))
           )
             routineContact(at);
           s.next += hour * (1 + Math.random() * 3);
@@ -7383,7 +7392,6 @@ ${[
       )
         return go("home");
       s.used.push(preview.id);
-      expireChores(t);
       s.job = {
         id: preview.id,
         label: preview.label,
@@ -8948,7 +8956,7 @@ ${[
       return (
         backSettings +
         box(
-          '<h2>雑用</h2><p>引き受けるとその時間帯のお仕事はお休み。雑用に報酬はありません。</p><form onsubmit="saveChores(event)"><label>雑用の候補（1行に1件）<textarea name="tasks" rows="10">' +
+          '<h2>雑用</h2><p>返信期限は依頼から60分。引き受けた時点のお仕事枠を使い、報酬はありません。期限切れや辞退で罰金が発生することがあります。</p><form onsubmit="saveChores(event)"><label>雑用の候補（1行に1件）<textarea name="tasks" rows="10">' +
             esc((s.chores ?? choreDefaults).join("\n")) +
             '</textarea></label><small>空にすると新しい雑用の依頼が止まります。</small><p role="alert"></p><button class="primary">保存する</button></form>' +
             (s.sheetId
@@ -8973,20 +8981,65 @@ ${[
         form.querySelector("[role=alert]").textContent = error.message;
       }
     }
-    function expireChores(t) {
-      let changed = false;
-      const id = slot(t).id;
-      for (const m of s.mail)
-        if (
-          m.chore &&
-          openQuestion(m) &&
-          (m.chore.id !== id || s.used.includes(m.chore.id))
-        ) {
-          m.ask = false;
-          m.expired = true;
-          changed = true;
-        }
-      return changed;
+    const choreChances = {
+      高圧的: 16,
+      冷酷: 7,
+      嫌味: 12,
+      気分屋: 17,
+      事務的: 5,
+      偽善的: 10,
+      執念深い: 14,
+      無関心: 3,
+    };
+    const lateResponses = {
+      高圧的: "返事ひとつにいつまでかけるんだ。もう他に頼んだぞ。",
+      冷酷: "時間切れだ。返事もできないとはな。",
+      嫌味: "一時間じゃ「はい」か「いいえ」も打てなかったんだ？",
+      気分屋: "もういいよ。ずっと待ってたこっちが馬鹿みたい。",
+      事務的:
+        "回答期限を過ぎました。手配をやり直すことになります。今後は時間を守ってください。",
+      偽善的:
+        "できないならそう言えばいいのに。待ってる人の気持ちも考えようね。",
+      執念深い: "期限まで待ったぞ。返事がなかったことは覚えておくからな。",
+      無関心: "遅い。もう済んだ。",
+    };
+    function overdueChore(m, t) {
+      if (!openQuestion(m) || t < m.chore.due) return;
+      m.ask = false;
+      m.expired = true;
+      const { kind } = m.chore,
+        p = s.people[m.agent];
+      msg(lateResponses[kind], t, false, m.who, false, 0, true);
+      Object.assign(s.mail[0], {
+        context: m.x,
+        agent: m.agent,
+        recalled: true,
+      });
+      const risk = choreVoices[kind][3] + 10 + 4 * mood(p, t);
+      shiftMood(p, 1);
+      if (rand(100) < risk) fine(t, "choreLate", m.who);
+    }
+    function choreHint(m, t) {
+      const current = slot(t);
+      return (
+        "<small>返信期限 " +
+        time(m.chore.due) +
+        '<br>残り <b data-due="' +
+        m.chore.due +
+        '">' +
+        choreTime(m.chore.due - t) +
+        "</b><br>" +
+        (s.used.includes(current.id)
+          ? "この時間帯は使用済みです。期限内に空き枠があれば引き受けられます。"
+          : "今引き受けると " +
+            esc(current.label) +
+            " のお仕事はできません。無報酬です。") +
+        "</small>"
+      );
+    }
+    function choreTime(ms) {
+      const n = Math.max(0, Math.ceil(ms / 1000));
+      return Math.floor(n / 60) + "分 " + (n % 60) + "秒";
     }
     function offerChore(t) {
       const current = slot(t),
@@ -8998,13 +9051,18 @@ ${[
         !pool.length ||
         D(t) !== s.day ||
         s.used.includes(current.id) ||
-        s.mail.some((m) => m.chore?.id === current.id)
+        s.mail.some(
+          (m) => m.chore && (openQuestion(m) || m.chore.id === current.id),
+        )
       )
         return false;
       const id = activeStaff(),
         p = s.people[id],
         kind = p.kind;
-      if (rand(100) >= 16 + mood(p, t) * 2) return false;
+      const today = s.mail.filter((m) => m.chore && D(m.t) === D(t));
+      if (today.length >= 2 || (today.length && !today[0].chore.allowSecond))
+        return false;
+      if (rand(100) >= choreChances[kind] + mood(p, t)) return false;
       const task = draw("chores", pool, 8);
       msg(
         choreVoices[kind][0] + "\n「" + task + "」",
@@ -9016,7 +9074,13 @@ ${[
         true,
       );
       Object.assign(s.mail[0], {
-        chore: { ...current, task, kind },
+        chore: {
+          ...current,
+          task,
+          kind,
+          due: t + hour,
+          allowSecond: !today.length && rand(100) < 5,
+        },
         agent: id,
         recalled: true,
       });
@@ -9034,11 +9098,11 @@ ${[
         !["takeChore", "refuseChore"].includes(key)
       )
         return;
-      if (expireChores(t) && !m.ask) {
-        save();
-        render();
-        return;
-      }
+      advance(t);
+      if (!openQuestion(m) || s.job || s.reflection || !s.bal || s.day !== D(t))
+        return render();
+      const current = slot(t);
+      if (key === "takeChore" && s.used.includes(current.id)) return render();
       const accepted = key === "takeChore",
         voice = choreVoices[m.chore.kind],
         person = s.people[m.agent];
@@ -9050,7 +9114,9 @@ ${[
         quoted: true,
       });
       if (accepted) {
-        s.used.push(m.chore.id);
+        m.chore.acceptedId = current.id;
+        m.chore.acceptedLabel = current.label;
+        s.used.push(current.id);
         delete s.meeting;
       }
       msg(voice[accepted ? 1 : 2], m.seenAt, false, m.who, false, 700, true);
@@ -9960,9 +10026,7 @@ ${[
         let choices =
           m.ask && !m.reply
             ? (m.chore
-                ? "<small>" +
-                  esc(m.chore.label) +
-                  " ・ 無報酬<br>引き受けると、この時間帯のお仕事はできません。</small>"
+                ? choreHint(m, t)
                 : m.media
                   ? ""
                   : '<label>返信文（任意・候補を押すと送信）<input maxlength="100" autocomplete="off" id="custom' +
@@ -9971,7 +10035,11 @@ ${[
                     esc(m.uid || String(m.t)) +
                     '"></label>') +
               optionsFor(m)
-                .map(([, x], n) => btn(x, "reply(" + i + "," + n + ")"))
+                .map(([key, x], n) =>
+                  key === "takeChore" && s.used.includes(slot(t).id)
+                    ? "<button disabled>引き受ける（使用済み）</button>"
+                    : btn(x, "reply(" + i + "," + n + ")"),
+                )
                 .join("")
             : "";
         events.push([
@@ -9991,6 +10059,11 @@ ${[
               : esc(m.x)) +
             "</div>" +
             choices +
+            (m.chore?.acceptedLabel
+              ? "<small>" +
+                esc(m.chore.acceptedLabel) +
+                " ・ 雑用を引き受けました</small>"
+              : "") +
             (m.expired ? "<small>受付終了</small>" : "") +
             (m.chore || m.media || m.withdrawn || m.removeAt
               ? ""
@@ -10286,12 +10359,24 @@ ${[
       if (page === "log") return book();
       if (page === "check" && s.meeting?.id === slot(t).id) {
         const m = s.meeting;
+        const outstanding = s.mail.find(
+          (x) => x.chore && openQuestion(x) && x.t <= t,
+        );
         return box(
           "<small>待ち合わせ場所</small><h2>" +
             esc(m.meet) +
             "</h2><hr><small>依頼者の目印</small><h2>" +
             esc(m.mark) +
             "</h2>" +
+            (outstanding
+              ? "<p>雑用の返信期限は " +
+                time(outstanding.chore.due) +
+                " です。お仕事中も期限は進みます。今実行すると、この時間帯は雑用を引き受けられません。</p>" +
+                btn(
+                  "依頼を見る",
+                  "go('mail');jump(" + s.mail.indexOf(outstanding) + ")",
+                )
+              : "") +
             btn("実行する", "work()", "primary") +
             home,
         );
@@ -10300,7 +10385,7 @@ ${[
       preview = slot(t);
       let used = s.used.includes(preview.id);
       const choreIndex = s.mail.findIndex(
-        (m) => m.chore?.id === preview.id && openQuestion(m) && m.t <= t,
+        (m) => m.chore && openQuestion(m) && m.t <= t,
       );
       return (
         hero(
@@ -10342,11 +10427,17 @@ ${[
         (s.free ? "<p>次の成功報酬は0円</p>" : "") +
         (s.half === s.day ? "<p>本日の報酬は半額</p>" : "") +
         (choreIndex >= 0
-          ? btn("✉ 雑用の依頼を見る", "go('mail');jump(" + choreIndex + ")")
+          ? btn(
+              "✉ 雑用の依頼を見る ・ 返信期限 " +
+                stamp(s.mail[choreIndex].chore.due),
+              "go('mail');jump(" + choreIndex + ")",
+            )
           : "") +
         (used
           ? s.mail.some(
-              (m) => m.chore?.id === preview.id && m.choice === "takeChore",
+              (m) =>
+                (m.chore?.acceptedId ?? m.chore?.id) === preview.id &&
+                m.choice === "takeChore",
             )
             ? "<hr>この時間は雑用を引き受けました"
             : "<hr>この時間のお仕事は終了しました"
@@ -10365,6 +10456,8 @@ ${[
       );
     }
     function clock() {
+      for (const el of app.querySelectorAll("[data-due]"))
+        el.textContent = choreTime(Number(el.dataset.due) - now());
       let el = document.querySelector("#timer");
       if (el && s.job) {
         let n = Math.max(0, Math.ceil((s.job.t + hour - now()) / 1000));
@@ -10861,6 +10954,12 @@ ${[
               ),
             ) ||
             s.calls.some(([a]) => a > lastTick && a <= t))) ||
+        (s?.bal &&
+          !s.job &&
+          !s.reflection &&
+          page === "mail" &&
+          s.mail.some((m) => m.chore && openQuestion(m)) &&
+          slot(lastTick).id !== slot(t).id) ||
         (s?.bal &&
           !s.job &&
           !s.reflection &&
