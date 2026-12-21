@@ -4803,7 +4803,7 @@ ${[
         const noMedia = q.toString();
         q.append("ranges", "'画像・動画'!A1:A501");
         const noChores = q.toString();
-        q.append("ranges", "'雑用'!A1:E501");
+        q.append("ranges", "'雑用'!A1:N501");
         let response = await getRanges(q);
         let data = await response.json();
         if (response.status === 400 && data.error?.message?.includes("雑用")) {
@@ -4959,7 +4959,11 @@ ${[
           if (header?.[0] !== "候補")
             throw Error("雑用の見出しを確認してください。");
           book.chores = parseChores(rows.map((row) => row[0]));
-          book.choreTimes = readChoreTimes(header, rows);
+          book.choreTimes = readChoreTimes(
+            header.slice(0, 5),
+            rows.map((r) => r.slice(0, 5)),
+          );
+          book.choreCommands = readChoreCommands(header, rows);
         }
         const changes = readWording(data);
         if (changes) book.wording = changes;
@@ -9003,13 +9007,102 @@ ${[
       }
       return result;
     }
+    const commandKinds = ["共通", ...Object.keys(choreVoices)];
+    function readChoreCommands(header, rows) {
+      if (
+        !header.slice(5).some(Boolean) &&
+        !rows.some((r) => r.slice(5).some(Boolean))
+      )
+        return [];
+      if (commandKinds.some((kind, j) => header[j + 5] !== kind))
+        throw Error("雑用のF〜N列の見出しを確認してください。");
+      const commands = [];
+      for (const [i, row] of rows.entries()) {
+        const task = String(row[0] ?? "").trim(),
+          texts = {};
+        for (const [j, kind] of commandKinds.entries()) {
+          const line = String(row[j + 5] ?? "").trim();
+          if (!line) continue;
+          if (
+            !task ||
+            line.length > 400 ||
+            line.split("|").some((v) => !v.trim())
+          )
+            throw Error(
+              "雑用 " +
+                (i + 2) +
+                "行目（" +
+                kind +
+                "）の候補名と命令文を確認してください。400文字以内で、区切りの前後に文を入れてください。",
+            );
+          texts[kind] = line;
+        }
+        if (Object.keys(texts).length) commands.push({ task, texts });
+      }
+      return commands;
+    }
+    function showCommands(el, i) {
+      if (!el.open || el.querySelector("textarea")) return;
+      const task = (s.chores ?? choreDefaults)[i],
+        texts = s.choreCommands?.find((x) => x.task === task)?.texts;
+      el.insertAdjacentHTML(
+        "beforeend",
+        commandKinds
+          .map(
+            (kind, j) =>
+              "<label>" +
+              kind +
+              '<textarea data-original maxlength="400" rows="2" name="cmd' +
+              i +
+              "_" +
+              j +
+              '">' +
+              esc(texts?.[kind] ?? "") +
+              "</textarea></label>",
+          )
+          .join(""),
+      );
+    }
+    function editedCommands(form, chores) {
+      const old = s.chores ?? choreDefaults;
+      return readChoreCommands(
+        [...Array(5), ...commandKinds],
+        chores.map((task) => {
+          const i = old.indexOf(task),
+            texts = s.choreCommands?.find((x) => x.task === task)?.texts;
+          return [
+            task,
+            null,
+            null,
+            null,
+            null,
+            ...commandKinds.map(
+              (kind, j) =>
+                form.elements.namedItem("cmd" + i + "_" + j)?.value ??
+                texts?.[kind],
+            ),
+          ];
+        }),
+      );
+    }
     function chorePanel() {
       return (
         backSettings +
         box(
           '<h2>雑用</h2><p>返信期限は担当者の性格や機嫌によって毎回変わります。引き受けた時点のお仕事枠を使い、報酬はありません。期限切れや辞退で罰金が発生することがあります。</p><form onsubmit="saveChores(event)"><label>雑用の候補（1行に1件）<textarea name="tasks" rows="10">' +
             esc((s.chores ?? choreDefaults).join("\n")) +
-            '</textarea></label><small>担当者のひと言に続けて「　」の中に表示されます。空にすると新しい雑用の依頼が止まります。</small><p role="alert"></p><button class="primary">保存する</button></form>' +
+            "</textarea></label><small>空にすると新しい雑用の依頼が止まります。候補名を変更・削除すると、その命令文も消えます。</small><h3>命令文</h3><p>候補を保存したあと、下の候補名を押して編集できます。性格別の欄が空なら共通、共通も空ならいつもの頼み方になります。</p><small data-original>各欄400文字まで。複数の文は半角の | で区切ってね。{呼び名} を省くと先頭に呼び名が付きます。</small>" +
+            (s.chores ?? choreDefaults)
+              .map(
+                (task, i) =>
+                  '<details ontoggle="showCommands(this,' +
+                  i +
+                  ')"><summary data-original>' +
+                  esc(task) +
+                  "</summary></details>",
+              )
+              .join("") +
+            '<p role="alert"></p><button class="primary">保存する</button></form>' +
             (s.sheetId
               ? "<p>シートから更新すると「雑用」タブの内容が優先されます。</p>"
               : ""),
@@ -9023,9 +9116,14 @@ ${[
       const form = e.target;
       try {
         const chores = parseChores(form.elements.tasks.value.split(/\r?\n/));
-        if (new Blob([JSON.stringify({ ...s, chores })]).size > 950000)
+        const choreCommands = editedCommands(form, chores);
+        if (
+          new Blob([JSON.stringify({ ...s, chores, choreCommands })]).size >
+          950000
+        )
           throw Error("保存容量が足りません。候補を減らしてください。");
         s.chores = chores;
+        s.choreCommands = choreCommands;
         save();
         go("settings");
       } catch (error) {
@@ -9115,8 +9213,17 @@ ${[
         return false;
       if (rand(100) >= choreChances[kind] + mood(p, t)) return false;
       const task = draw("chores", pool, 8);
+      const texts = s.choreCommands?.find((x) => x.task === task)?.texts;
+      const line = texts?.[kind] || texts?.共通;
+      const command = line
+        ? draw(
+            "choreCmd" + kind,
+            line.split("|").map((v) => v.trim()),
+            3,
+          )
+        : "";
       msg(
-        choreVoices[kind][0] + "\n「" + task + "」",
+        command || choreVoices[kind][0] + "\n「" + task + "」",
         t,
         true,
         senderFor(id),
@@ -9124,6 +9231,7 @@ ${[
         0,
         true,
       );
+      if (command) s.mail[0].customLine = true;
       Object.assign(s.mail[0], {
         chore: {
           ...current,
