@@ -4807,8 +4807,17 @@ ${[
         q.append("ranges", "'待ち合わせ'!H1:O501");
         q.append("ranges", "'待ち合わせ'!Q1:S501");
         q.append("ranges", "'待ち合わせ'!V1:Y501");
+        const oldRoutes = q.toString();
+        q.append("ranges", "'行き先'!A1:H501");
         let response = await getRanges(q);
         let data = await response.json();
+        if (
+          response.status === 400 &&
+          data.error?.message?.includes("行き先")
+        ) {
+          response = await getRanges(oldRoutes);
+          data = await response.json();
+        }
         if (response.status === 400 && data.error?.message?.includes("雑用")) {
           response = await getRanges(noChores);
           data = await response.json();
@@ -4970,11 +4979,16 @@ ${[
         }
         const routeStart =
           Object.keys(bookHeaders).length + Object.keys(wordingTabs).length + 7;
+        const unified = data.valueRanges[routeStart + 3];
         book.routes = readRoutes(
           data.valueRanges[routeStart]?.values,
-          data.valueRanges[routeStart + 1]?.values,
+          unified ? [] : data.valueRanges[routeStart + 1]?.values,
+          !!unified,
         );
-        if (book.routes)
+        if (unified) {
+          book.routes ??= { stops: [] };
+          book.routes.list = readPlaces(unified.values);
+        } else if (book.routes)
           book.routes.hotels = readHotels(
             data.valueRanges[routeStart + 2]?.values,
           );
@@ -7312,12 +7326,12 @@ ${[
         "|",
       );
     const destinations = ["自宅", "職場", "一般ホテル", "ラブホテル", "その他"];
-    function readRoutes(stops = [], rooms = []) {
+    function readRoutes(stops = [], rooms = [], unified = false) {
       if (!stops.length && !rooms.length) return null;
       if (
         stops[0]?.join("|") !==
           ["待ち合わせ", "区分", "重み", ...destinations].join("|") ||
-        rooms[0]?.join("|") !== "行き先|実際の場所|その場の雰囲気"
+        (!unified && rooms[0]?.join("|") !== "行き先|実際の場所|その場の雰囲気")
       )
         throw Error("待ち合わせのH〜O列とQ〜S列の見出しを確認してください。");
       const routes = { stops: [], rooms: [] };
@@ -7350,7 +7364,9 @@ ${[
           !weights[0] ||
           weights.some(
             (v, j) =>
-              v && !routes.rooms.some((x) => x.type === destinations[j]),
+              !unified &&
+              v &&
+              !routes.rooms.some((x) => x.type === destinations[j]),
           )
         )
           throw Error(
@@ -7431,6 +7447,135 @@ ${[
             "号室"
         : name;
     }
+    function readPlaces(rows = []) {
+      if (
+        rows[0]?.join("|") !==
+        "対象年齢|区分|行き先|雰囲気|時間帯|地域|待ち合わせ場所|部屋番号"
+      )
+        throw Error("行き先のA〜H列の見出しを確認してください。");
+      const list = [];
+      for (const [i, row] of rows.entries()) {
+        if (!i || !row.some(Boolean)) continue;
+        const [age, type, place, air, time, region, meet = "", raw = ""] =
+          row.map((v) => String(v ?? "").trim());
+        const numbers = raw ? raw.split("|").map((v) => v.trim()) : [];
+        const airs = (air || "").split("|").map((v) => v.trim());
+        const fail = (x) => {
+          throw Error("行き先 " + (i + 1) + "行目　" + x);
+        };
+        if (!["成人", "全年齢"].includes(age))
+          fail("対象年齢は成人か全年齢を選んでください。");
+        if (
+          ![...destinations, "公共"].includes(type) ||
+          !place ||
+          place.length > 400 ||
+          airs.some((x) => !x || x.length > 400)
+        )
+          fail("区分・行き先・雰囲気を確認してください。");
+        if (age === "全年齢" && (type !== "公共" || raw))
+          fail("全年齢は公共の場所に限ります。部屋番号は空欄にしてください。");
+        if (
+          !["日中", "夜間", "終日"].includes(time) ||
+          !["通常", "遠方", "共通"].includes(region)
+        )
+          fail("時間帯・地域を確認してください。");
+        if (type === "公共" && !meet)
+          fail("公共の場所には待ち合わせ場所を指定してください。");
+        if (
+          numbers.some((n) => !/^\d{1,6}$/.test(n)) ||
+          new Set(numbers).size !== numbers.length
+        )
+          fail("部屋番号は半角数字を | で区切ってください。");
+        list.push({ age, type, place, airs, time, region, meet, numbers });
+      }
+      for (const t of ["日中", "夜間"])
+        if (
+          !list.some(
+            (x) => x.age === "全年齢" && (x.time === t || x.time === "終日"),
+          )
+        )
+          throw Error("行き先に" + t + "の全年齢候補を残してください。");
+      return list;
+    }
+    function availableMeeting(m) {
+      return !m.ride || m.ride.age === "全年齢" || routeEligible();
+    }
+    function listedMeeting(id, mark, late) {
+      const adult = routeEligible(),
+        time = late ? "夜間" : "日中";
+      const rows = s.routes.list.filter(
+        (x) =>
+          (adult || x.age === "全年齢") &&
+          (x.time === "終日" || x.time === time),
+      );
+      const fixed = rows.filter((x) => x.meet);
+      const choose = (options, key) =>
+        options[
+          draw(
+            key,
+            options.map((_, i) => i),
+            3,
+          )
+        ];
+      let entry, meet;
+      if (adult && (!fixed.length || rand(20))) {
+        const groups = ["通常", "遠方"].map((region) =>
+          destinations.map((type) =>
+            rows.filter(
+              (x) =>
+                !x.meet &&
+                x.type === type &&
+                (x.region === "共通" || x.region === region),
+            ),
+          ),
+        );
+        const stops = s.routes.stops
+          .map((stop) => {
+            const pools = groups[Number(stop.mode === "遠方")];
+            const weights = stop.weights.map((w, i) =>
+              pools[i].length ? w * (late ? [10, 4, 14, 14, 8][i] : 10) : 0,
+            );
+            return { stop, pools, weights };
+          })
+          .filter((x) => x.weights.some(Boolean));
+        const allowed = stops.filter((x) => x.stop.name !== s.recent?.pickup);
+        const pool = allowed.length ? allowed : stops;
+        if (pool.length) {
+          const { stop, pools, weights } =
+            pool[weightedIndex(pool.map((x) => x.stop.weight))];
+          const k = weightedIndex(weights);
+          entry = choose(pools[k], "listed" + k + (stop.mode === "遠方"));
+          (s.recent ??= {}).pickup = stop.name;
+          meet =
+            stop.mode === "バス停" ? "バス停「" + stop.name + "」" : stop.name;
+        }
+      }
+      if (!entry) {
+        const key = "fixed" + time + adult;
+        const names = [...new Set(fixed.map((x) => x.meet))];
+        meet = draw(key, names, late ? 8 : 20);
+        entry = choose(
+          fixed.filter((x) => x.meet === meet),
+          key + names.indexOf(meet),
+        );
+      }
+      const { place, age, airs, numbers } = entry;
+      const suffix = numbers.length
+        ? "　" +
+          draw("number" + s.routes.list.indexOf(entry), numbers, 4) +
+          "号室"
+        : "";
+      return {
+        id,
+        mark,
+        meet,
+        ride: {
+          place: place + suffix,
+          age,
+          air: draw("air" + entry.type, airs, 3),
+        },
+      };
+    }
     function pickRoute(id, mark, late) {
       const stops = s.routes.stops;
       const last = s.recent?.pickup;
@@ -7462,14 +7607,18 @@ ${[
       };
     }
     function meetingFor(id) {
-      if (s.meeting?.id === id && (!s.meeting.ride || routeEligible()))
-        return s.meeting;
+      if (s.meeting?.id === id && availableMeeting(s.meeting)) return s.meeting;
       const hourOfSlot = 2 * Number(id.split("/")[1]);
       const late = hourOfSlot < 8 || hourOfSlot >= 20;
       const mark =
         draw("markerColor", poolFor("目印の色"), 9) +
         "の" +
         draw("marker", poolFor("目印の品"), 12);
+      if (s.routes?.list) {
+        s.meeting = listedMeeting(id, mark, late);
+        save();
+        return s.meeting;
+      }
       if (routeEligible() && s.routes?.stops?.length) {
         s.meeting = pickRoute(id, mark, late);
         save();
@@ -7563,7 +7712,7 @@ ${[
         s.reflection ||
         preview.id !== slot(t).id ||
         s.meeting?.id !== preview.id ||
-        (s.meeting.ride && !routeEligible()) ||
+        !availableMeeting(s.meeting) ||
         s.used.includes(preview.id)
       )
         return go("home");
