@@ -3663,6 +3663,7 @@ ${[
         ],
         ["items", "💎", "大切なもの", count(s.items.filter((a) => !a.lost))],
         ["trade", "🤝", "取引材料", count(s.materials)],
+        ["media", "📷", "画像・動画", count(s.mediaLabels ?? mediaDefaults)],
         ["contact", "💌", "ご連絡", s.times.join(" / ")],
         [
           "letters",
@@ -3694,7 +3695,7 @@ ${[
               title +
               "</small>" +
               rows
-                .slice([0, 4, 7][i], [4, 7, 11][i])
+                .slice([0, 4, 7][i], [4, 7, 12][i])
                 .map(([k, icon, label, value]) =>
                   btn(
                     "<span>" +
@@ -3746,6 +3747,7 @@ ${[
       </form></section>`;
     }
     function preferences() {
+      if (category === "media") return mediaPanel();
       if (s.sheetId && category === "school")
         return backSettings + calendarPage();
       if (s.sheetId && !["data", "csv"].includes(category))
@@ -4791,8 +4793,17 @@ ${[
         q.append("ranges", "'会話の続き'!A1:H201");
         const noSmall = q.toString();
         q.append("ranges", "'日常の雑談'!A1:I501");
+        const noMedia = q.toString();
+        q.append("ranges", "'画像・動画'!A1:A501");
         let response = await getRanges(q);
         let data = await response.json();
+        if (
+          response.status === 400 &&
+          data.error?.message?.includes("画像・動画")
+        ) {
+          response = await getRanges(noMedia);
+          data = await response.json();
+        }
         if (
           response.status === 400 &&
           data.error?.message?.includes("日常の雑談")
@@ -4912,6 +4923,18 @@ ${[
               4
           ];
         if (small) book.smallTalk = readSmallTalk(small);
+        const media =
+          data.valueRanges[
+            Object.keys(bookHeaders).length +
+              Object.keys(wordingTabs).length +
+              5
+          ];
+        if (media) {
+          const [header, ...rows] = media.values || [];
+          if (header?.[0] !== "候補")
+            throw Error("画像・動画の見出しを確認してください。");
+          book.mediaLabels = parseMedia(rows.map((row) => row[0]));
+        }
         const changes = readWording(data);
         if (changes) book.wording = changes;
         if (!s) {
@@ -6419,6 +6442,7 @@ ${[
         timeout: ["時間切れ", s.base, [20, 25, 30, 35, 40]],
         contact: ["定時連絡の遅れ", s.base, [3, 5, 7, 9, 11]],
         answer: ["返信内容", s.base, [3, 5, 7, 9, 11]],
+        media: ["画像・動画の辞退", s.base, [3, 5, 7, 9, 11]],
         noReply: ["既読後の未返信", s.base, [3, 5, 7, 9, 11]],
       };
       const [label, base, rates] = rules[reason];
@@ -6691,6 +6715,10 @@ ${[
       let changed = ensurePeople();
       if (migrateVacation(s)) changed = true;
       for (const m of s.mail.slice()) {
+        if (m.remindAt <= t && openQuestion(m) && !s.job && !s.reflection) {
+          remindMedia(m, t);
+          changed = true;
+        }
         if (m.removeAt <= t) {
           m.withdrawn = true;
           m.x = "メッセージの送信を取り消しました。";
@@ -6861,6 +6889,7 @@ ${[
         for (let m of s.mail.slice())
           if (
             m.ask &&
+            !m.media &&
             m.read &&
             !m.reply &&
             !m.warn &&
@@ -8694,6 +8723,241 @@ ${[
       }
       return changed;
     }
+    // These are message labels. No media capture, attachment or upload.
+    const mediaDefaults = [
+      "自撮りの画像",
+      "今読んでいる本の表紙の画像",
+      "お気に入りのマグカップの画像",
+      "机の上の画像",
+      "今日のおやつの画像",
+      "今の空の画像",
+      "最近買ったものの画像",
+      "お気に入りの文房具の画像",
+      "時計の針が動いている動画",
+      "飲み物をカップに注ぐ動画",
+      "雲が流れていく動画",
+      "本のページをめくる動画",
+      "紙に星を描く動画",
+      "ペンを回す動画",
+      "風に揺れる木の動画",
+      "手を振っている動画",
+    ];
+    const mediaStyles = {
+      高圧的: [
+        16,
+        4,
+        37,
+        "今、{候補}を送れ。",
+        "待つのは少しだけだぞ。",
+        "{候補}はまだか？　そろそろ返事をしろ。",
+        "確認した。もういい。",
+        "そうか。断るんだな。",
+      ],
+      冷酷: [
+        7,
+        15,
+        26,
+        "{候補}を送ってくれ。",
+        "少しなら待つ。",
+        "{候補}の件、どうなった。",
+        "受け取った。",
+        "拒否として記録する。",
+      ],
+      嫌味: [
+        17,
+        8,
+        18,
+        "今なら{候補}くらい送れるよね？",
+        "へえ、そんなに時間がかかるんだ。",
+        "そろそろいいかな？　さっき頼んだ{候補}。",
+        "ずいぶん気合いが入ってるねえ。",
+        "へえ。そういう返事は早いんだね。",
+      ],
+      気分屋: [
+        22,
+        3,
+        10,
+        "ねえ、急に見たくなった。{候補}、送ってよ。",
+        "えー、じゃあちょっとだけね。",
+        "ねえ、忘れてない？　{候補}の話だよ。",
+        "あ、来た。もう満足した。",
+        "あっそ。じゃあもういいよ。",
+      ],
+      偽善的: [
+        10,
+        12,
+        12,
+        "お願いがあるんだけど、{候補}を送ってくれる？",
+        "いいよ。忘れないようにしようね。",
+        "さっきお願いした{候補}、もう送れそうかな？",
+        "ちゃんと送れたね。",
+        "そっか。頼めば送ってくれると思ったんだけどな。",
+      ],
+      執念深い: [
+        20,
+        6,
+        29,
+        "ひとつ確認したい。{候補}を送ってくれるか？",
+        "分かった。待ってくれって言った時間、控えておくよ。",
+        "待ってくれって言ったよな。{候補}はどうした？",
+        "届いた。送ってきた時刻も覚えておく。",
+        "断ったことは覚えておくよ。",
+      ],
+    };
+    function parseMedia(rows) {
+      const out = [];
+      for (const [i, raw] of rows.entries()) {
+        const label = String(raw ?? "").trim();
+        if (!label) continue;
+        if (
+          i >= 500 ||
+          label.length > 100 ||
+          !/^.+(画像|動画)$/u.test(label) ||
+          out.includes(label)
+        )
+          throw Error(
+            "画像・動画の候補 " +
+              (i + 1) +
+              "件目を確認してね。「画像」か「動画」で終わる100文字以内の文を重複せずに登録してね。",
+          );
+        out.push(label);
+      }
+      return out;
+    }
+    function mediaPanel() {
+      return (
+        backSettings +
+        box(
+          '<h2>画像・動画</h2><p>おてがみで「送る」を選ぶだけで完了します。撮影やファイルの送信はありません。</p><p>「自撮りの画像」「空を映した動画」のように1行に1件、最後を「画像」か「動画」にしてね。空にすると新しいリクエストは届きません。</p><form onsubmit="saveMedia(event)"><label>候補<textarea rows="10" name="labels">' +
+            esc((s.mediaLabels ?? mediaDefaults).join("\n")) +
+            '</textarea></label><p role="alert"></p><button class="primary">保存する</button></form>' +
+            (s.sheetId
+              ? "<small>シートから更新すると「画像・動画」タブの候補に置き換わります。</small>"
+              : ""),
+        ) +
+        (s.sheetId ? bookLink() : "")
+      );
+    }
+    function saveMedia(e) {
+      e.preventDefault();
+      if (pending || paused) return;
+      const form = e.target;
+      try {
+        const labels = parseMedia(form.elements.labels.value.split(/\r?\n/));
+        if (
+          new Blob([JSON.stringify({ ...s, mediaLabels: labels })]).size >
+          950000
+        )
+          throw Error("保存容量が足りません。候補を減らしてください。");
+        s.mediaLabels = labels;
+        save();
+        go("settings");
+      } catch (error) {
+        form.querySelector("[role=alert]").textContent = error.message;
+      }
+    }
+    function offerMedia(id, t) {
+      const p = s.people[id],
+        kind = p.kind,
+        style = mediaStyles[kind],
+        labels = s.mediaLabels ?? mediaDefaults;
+      if (
+        !style ||
+        !labels.length ||
+        p.mediaDay === D(t) ||
+        s.mail.some((m) => m.media && openQuestion(m)) ||
+        rand(100) >= style[0] + mood(p, t) * 2
+      )
+        return false;
+      const label = draw("media-" + id, labels, 6);
+      msg(
+        style[3].replace("{候補}", () => label),
+        t,
+        true,
+        senderFor(id),
+        false,
+        1800 + rand(4500),
+        true,
+      );
+      Object.assign(s.mail[0], {
+        media: { kind, label },
+        agent: id,
+        recalled: true,
+      });
+      p.mediaDay = D(t);
+      return true;
+    }
+    function answerMedia(m, t, key) {
+      const choice = optionsFor(m).find(([k]) => k === key);
+      if (!choice || !openQuestion(m) || m.t > t || pending || paused) return;
+      const { kind, label } = m.media,
+        style = mediaStyles[kind],
+        p = s.people[m.agent],
+        who = m.who;
+      const wait = key === "mediaWait",
+        sent = key === "mediaSend";
+      const at = t + 500 + rand(4500);
+      Object.assign(m, {
+        sent: t,
+        choice: key,
+        reply: sent ? label + "を送信しました" : choice[1],
+        seenAt: at,
+        customText: true,
+        quoted: true,
+      });
+      delete m.remindAt;
+      msg(
+        style[wait ? 4 : sent ? 6 : 7],
+        at,
+        false,
+        who,
+        false,
+        1600 + rand(3200),
+        true,
+      );
+      const response = s.mail[0];
+      Object.assign(response, {
+        inReplyTo: m.uid,
+        agent: m.agent,
+        recalled: true,
+      });
+      if (wait) {
+        Object.assign(response, {
+          ask: true,
+          context: m.x,
+          media: { kind, label, waiting: true },
+          remindAt: response.t + (style[1] + rand(6)) * 60000,
+        });
+      } else if (!sent) {
+        const risk = style[2] + mood(p, t) * 4;
+        shiftMood(p, 1);
+        if (rand(100) < risk) fine(t, "media", who);
+      }
+      save();
+      render();
+      bottom();
+    }
+    function remindMedia(m, t) {
+      const { kind, label } = m.media;
+      delete m.remindAt;
+      m.ask = false;
+      msg(
+        mediaStyles[kind][5].replace("{候補}", () => label),
+        t,
+        true,
+        m.who,
+        false,
+        0,
+        true,
+      );
+      Object.assign(s.mail[0], {
+        agent: m.agent,
+        media: m.media,
+        recalled: true,
+        context: m.x,
+      });
+      if (quoteId === messageId(m)) quoteId = null;
+    }
     function conversationTurn(t) {
       const id = activeStaff(),
         p = s.people[id],
@@ -8703,6 +8967,7 @@ ${[
       if (s.mail.some((m) => m.agent === id && m.checkAt)) return true;
       if (waiting) {
         if (
+          !waiting.media &&
           !waiting.nudged &&
           waiting.t + 4 * hour < t &&
           !waiting.read &&
@@ -8730,7 +8995,7 @@ ${[
         return true;
       if (p.nextSmall) return true;
       if (p.chatCycle && !p.chatCycle.talkative && p.chatCycle.until > t)
-        return false;
+        return !s.job && !s.reflection && offerMedia(id, t);
       const next = p.conversations?.find(
         (x) => x.next && !x.closed && !x.asked && x.due <= t,
       );
@@ -8760,6 +9025,7 @@ ${[
         });
         return true;
       }
+      if (!s.job && !s.reflection && offerMedia(id, t)) return true;
       if (
         p.aside?.due <= t ||
         (!p.aside &&
@@ -8951,6 +9217,12 @@ ${[
       p.pressure = Math.min(4, Math.max(-2, p.pressure + n));
     }
     function optionsFor(m) {
+      if (m.media)
+        return [
+          ["mediaSend", "送る"],
+          ...(m.media.waiting ? [] : [["mediaWait", "少し待ってください"]]),
+          ["mediaDecline", "断る"],
+        ];
       if (m.personal?.small)
         return [
           ["a", m.personal.row[5]],
@@ -9146,6 +9418,7 @@ ${[
       );
     }
     function deliverReply(m, t, key, text, customText = false) {
+      if (m.media) return answerMedia(m, t, key);
       m.customText = customText;
       m.choice = key;
       m.reply = text;
@@ -9439,11 +9712,13 @@ ${[
         if (m.pin && (!pin || pin.t < m.t)) pin = m;
         let choices =
           m.ask && !m.reply
-            ? '<label>返信文（任意・候補を押すと送信）<input maxlength="100" autocomplete="off" id="custom' +
-              i +
-              '" data-draft="' +
-              esc(m.uid || String(m.t)) +
-              '"></label>' +
+            ? (m.media
+                ? ""
+                : '<label>返信文（任意・候補を押すと送信）<input maxlength="100" autocomplete="off" id="custom' +
+                  i +
+                  '" data-draft="' +
+                  esc(m.uid || String(m.t)) +
+                  '"></label>') +
               optionsFor(m)
                 .map(([, x], n) => btn(x, "reply(" + i + "," + n + ")"))
                 .join("")
@@ -9465,7 +9740,7 @@ ${[
               : esc(m.x)) +
             "</div>" +
             choices +
-            (m.withdrawn || m.removeAt
+            (m.media || m.withdrawn || m.removeAt
               ? ""
               : btn("↪ 返信", "quoteMessage(" + i + ")", "quoteAction")) +
             (m.eventKind === "monthly"
