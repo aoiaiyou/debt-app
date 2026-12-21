@@ -3663,6 +3663,7 @@ ${[
         ],
         ["items", "💎", "大切なもの", count(s.items.filter((a) => !a.lost))],
         ["trade", "🤝", "取引材料", count(s.materials)],
+        ["chores", "🧹", "雑用", count(s.chores ?? choreDefaults)],
         ["media", "📷", "画像・動画", count(s.mediaLabels ?? mediaDefaults)],
         ["contact", "💌", "ご連絡", s.times.join(" / ")],
         [
@@ -3695,7 +3696,7 @@ ${[
               title +
               "</small>" +
               rows
-                .slice([0, 4, 7][i], [4, 7, 12][i])
+                .slice([0, 4, 8][i], [4, 8, 13][i])
                 .map(([k, icon, label, value]) =>
                   btn(
                     "<span>" +
@@ -3747,6 +3748,7 @@ ${[
       </form></section>`;
     }
     function preferences() {
+      if (category === "chores") return chorePanel();
       if (category === "media") return mediaPanel();
       if (s.sheetId && category === "school")
         return backSettings + calendarPage();
@@ -3777,6 +3779,9 @@ ${[
               "　日利 " +
               s.rate +
               "％</p>" +
+              '<label>罰金の最低額（円）<input name="fineMin" type="number" min="0" max="99999999" required value="' +
+              esc(String(s.fineMin ?? 0)) +
+              '"></label><small>0円で下限なし。すべての罰金に適用されます。</small>' +
               whyField() +
               partyForm(),
           );
@@ -3947,6 +3952,7 @@ ${[
           ],
         ],
         契約設定: [
+          ["罰金の最低額（円）", "fineMin", [0, 99999999]],
           ["初期借入額（円）", "debt", [1, 99999999]],
           ["日利（％）", "rate", [0, 10]],
           ["借入理由", "why", 40],
@@ -4619,6 +4625,7 @@ ${[
           .map(([label, k]) => {
             let value = s[k] ?? "";
             if (k.startsWith("time")) value = s.times[+k.at(-1)];
+            if (k === "fineMin") value = String(s.fineMin ?? 0);
             if (k === "nickname") value = alias();
             if (k === "lead" || k === "deputy")
               value = staffName(k) + (activeStaff() === k ? "（主担当）" : "");
@@ -4795,8 +4802,14 @@ ${[
         q.append("ranges", "'日常の雑談'!A1:I501");
         const noMedia = q.toString();
         q.append("ranges", "'画像・動画'!A1:A501");
+        const noChores = q.toString();
+        q.append("ranges", "'雑用'!A1:A501");
         let response = await getRanges(q);
         let data = await response.json();
+        if (response.status === 400 && data.error?.message?.includes("雑用")) {
+          response = await getRanges(noChores);
+          data = await response.json();
+        }
         if (
           response.status === 400 &&
           data.error?.message?.includes("画像・動画")
@@ -4934,6 +4947,18 @@ ${[
           if (header?.[0] !== "候補")
             throw Error("画像・動画の見出しを確認してください。");
           book.mediaLabels = parseMedia(rows.map((row) => row[0]));
+        }
+        const chores =
+          data.valueRanges[
+            Object.keys(bookHeaders).length +
+              Object.keys(wordingTabs).length +
+              6
+          ];
+        if (chores) {
+          const [header, ...rows] = chores.values || [];
+          if (header?.[0] !== "候補")
+            throw Error("雑用の見出しを確認してください。");
+          book.chores = parseChores(rows.map((row) => row[0]));
         }
         const changes = readWording(data);
         if (changes) book.wording = changes;
@@ -6442,13 +6467,17 @@ ${[
         timeout: ["時間切れ", s.base, [20, 25, 30, 35, 40]],
         contact: ["定時連絡の遅れ", s.base, [3, 5, 7, 9, 11]],
         answer: ["返信内容", s.base, [3, 5, 7, 9, 11]],
+        chore: ["雑用の辞退", s.base, [3, 5, 7, 9, 11]],
         media: ["画像・動画の辞退", s.base, [3, 5, 7, 9, 11]],
         noReply: ["既読後の未返信", s.base, [3, 5, 7, 9, 11]],
       };
       const [label, base, rates] = rules[reason];
       const rate = draw("fineRate-" + reason, rates, 2);
-      const n = roundFine(
-        (Number(base) * rate * (s.strictUntil >= D(t) ? 3 : 2)) / 200,
+      const n = Math.max(
+        Number(s.fineMin || 0),
+        roundFine(
+          (Number(base) * rate * (s.strictUntil >= D(t) ? 3 : 2)) / 200,
+        ),
       );
       s.bal += n;
       log("罰金・" + label + " ＋" + yen(n), t);
@@ -6714,6 +6743,8 @@ ${[
       if (!s?.bal) return;
       let changed = ensurePeople();
       if (migrateVacation(s)) changed = true;
+      if (s.mail.some((m) => m.chore && openQuestion(m)) && expireChores(t))
+        changed = true;
       for (const m of s.mail.slice()) {
         if (m.remindAt <= t && openQuestion(m) && !s.job && !s.reflection) {
           remindMedia(m, t);
@@ -6880,7 +6911,11 @@ ${[
             );
         } else {
           dailyEvent(at);
-          if (at >= t - day * 3) routineContact(at);
+          if (
+            at >= t - day * 3 &&
+            !(D(at) === D(t) && slot(at).id === slot(t).id && offerChore(at))
+          )
+            routineContact(at);
           s.next += hour * (1 + Math.random() * 3);
           s.next = Math.floor(s.next);
         }
@@ -6889,6 +6924,7 @@ ${[
         for (let m of s.mail.slice())
           if (
             m.ask &&
+            !m.chore &&
             !m.media &&
             m.read &&
             !m.reply &&
@@ -7347,6 +7383,7 @@ ${[
       )
         return go("home");
       s.used.push(preview.id);
+      expireChores(t);
       s.job = {
         id: preview.id,
         label: preview.label,
@@ -8824,6 +8861,209 @@ ${[
       }
       return out;
     }
+    const choreDefaults = [
+      "事務所に缶コーヒーを買ってくる",
+      "給湯室の掃除をする",
+      "コピー用紙を買って事務所に届ける",
+      "応接室のテーブルを拭く",
+      "事務所の玄関を掃く",
+      "来客用のお茶を買ってくる",
+      "郵便物を部署ごとに仕分ける",
+      "会議室の椅子を並べ直す",
+      "共有の棚を整理する",
+      "事務所の植木に水をやる",
+      "シュレッダーのごみを片づける",
+      "封筒に宛名シールを貼る",
+      "備品の在庫を数える",
+      "古い雑誌をまとめてひもで縛る",
+      "給湯室のカップを洗う",
+      "事務所の窓を拭く",
+    ];
+    const choreVoices = {
+      高圧的: [
+        "今からひとつ頼む。",
+        "よし。さっさと済ませろ。",
+        "断るだと？　こっちだって暇じゃないんだぞ。",
+        40,
+      ],
+      冷酷: [
+        "今の時間はこれを頼む。",
+        "任せた。",
+        "断ったことは記録に残す。",
+        30,
+      ],
+      嫌味: [
+        "これくらいなら、お願いしてもいいよね？",
+        "へえ、たまには話が早いね。",
+        "この程度のことも頼めないんだね。",
+        23,
+      ],
+      気分屋: [
+        "あ、そうだ。ちょっと頼まれてよ。",
+        "助かる。じゃ、よろしく。",
+        "は？　もう当てにしてたんだけど。",
+        18,
+      ],
+      事務的: [
+        "次の作業をお願いします。",
+        "承知しました。よろしくお願いします。",
+        "お断りですか。こちらの手配がすべてやり直しです。",
+        12,
+      ],
+      偽善的: [
+        "困ってるんだ。少し手を貸してくれるよね？",
+        "引き受けてくれると思ってたよ。",
+        "こういうときくらい協力してくれてもいいのにね。",
+        15,
+      ],
+      執念深い: [
+        "今、手が空いてるだろう。これを頼みたい。",
+        "引き受けたな。時間も控えた。",
+        "そうか。今の返事、次に何か頼まれたときに思い出すよ。",
+        35,
+      ],
+      無関心: ["これ、頼む。", "じゃ、よろしく。", "面倒だな。他を当たる。", 5],
+    };
+    function parseChores(rows) {
+      const result = [];
+      for (const [i, raw] of rows.entries()) {
+        const task = String(raw ?? "").trim();
+        if (!task) continue;
+        if (
+          i >= 500 ||
+          task.length > 120 ||
+          /[\r\n]/.test(task) ||
+          result.includes(task)
+        )
+          throw Error(
+            "雑用の候補 " +
+              (i + 1) +
+              "件目を確認してね。1行120文字以内で重複しないように登録してね。",
+          );
+        result.push(task);
+      }
+      return result;
+    }
+    function chorePanel() {
+      return (
+        backSettings +
+        box(
+          '<h2>雑用</h2><p>引き受けるとその時間帯のお仕事はお休み。雑用に報酬はありません。</p><form onsubmit="saveChores(event)"><label>雑用の候補（1行に1件）<textarea name="tasks" rows="10">' +
+            esc((s.chores ?? choreDefaults).join("\n")) +
+            '</textarea></label><small>空にすると新しい雑用の依頼が止まります。</small><p role="alert"></p><button class="primary">保存する</button></form>' +
+            (s.sheetId
+              ? "<p>シートから更新すると「雑用」タブの内容が優先されます。</p>"
+              : ""),
+        ) +
+        (s.sheetId ? bookLink() : "")
+      );
+    }
+    function saveChores(e) {
+      e.preventDefault();
+      if (pending || paused) return;
+      const form = e.target;
+      try {
+        const chores = parseChores(form.elements.tasks.value.split(/\r?\n/));
+        if (new Blob([JSON.stringify({ ...s, chores })]).size > 950000)
+          throw Error("保存容量が足りません。候補を減らしてください。");
+        s.chores = chores;
+        save();
+        go("settings");
+      } catch (error) {
+        form.querySelector("[role=alert]").textContent = error.message;
+      }
+    }
+    function expireChores(t) {
+      let changed = false;
+      const id = slot(t).id;
+      for (const m of s.mail)
+        if (
+          m.chore &&
+          openQuestion(m) &&
+          (m.chore.id !== id || s.used.includes(m.chore.id))
+        ) {
+          m.ask = false;
+          m.expired = true;
+          changed = true;
+        }
+      return changed;
+    }
+    function offerChore(t) {
+      const current = slot(t),
+        pool = s.chores ?? choreDefaults;
+      if (
+        !s.bal ||
+        s.job ||
+        s.reflection ||
+        !pool.length ||
+        D(t) !== s.day ||
+        s.used.includes(current.id) ||
+        s.mail.some((m) => m.chore?.id === current.id)
+      )
+        return false;
+      const id = activeStaff(),
+        p = s.people[id],
+        kind = p.kind;
+      if (rand(100) >= 16 + mood(p, t) * 2) return false;
+      const task = draw("chores", pool, 8);
+      msg(
+        choreVoices[kind][0] + "\n「" + task + "」",
+        t,
+        true,
+        senderFor(id),
+        false,
+        0,
+        true,
+      );
+      Object.assign(s.mail[0], {
+        chore: { ...current, task, kind },
+        agent: id,
+        recalled: true,
+      });
+      return true;
+    }
+    function answerChore(m, t, key) {
+      if (
+        paused ||
+        pending ||
+        s.job ||
+        s.reflection ||
+        !s.bal ||
+        !openQuestion(m) ||
+        m.t > t ||
+        !["takeChore", "refuseChore"].includes(key)
+      )
+        return;
+      if (expireChores(t) && !m.ask) {
+        save();
+        render();
+        return;
+      }
+      const accepted = key === "takeChore",
+        voice = choreVoices[m.chore.kind],
+        person = s.people[m.agent];
+      Object.assign(m, {
+        choice: key,
+        reply: accepted ? "引き受けます" : "お断りします",
+        sent: t,
+        seenAt: t + 800 + rand(1400),
+        quoted: true,
+      });
+      if (accepted) {
+        s.used.push(m.chore.id);
+        delete s.meeting;
+      }
+      msg(voice[accepted ? 1 : 2], m.seenAt, false, m.who, false, 700, true);
+      Object.assign(s.mail[0], { inReplyTo: m.uid, context: m.x });
+      if (!accepted) {
+        const risk = voice[3] + mood(person, t) * 4;
+        shiftMood(person, 1);
+        if (rand(100) < risk) fine(t, "chore", m.who);
+      }
+      save();
+      render();
+      bottom();
+    }
     function mediaPanel() {
       return (
         backSettings +
@@ -8967,6 +9207,7 @@ ${[
       if (s.mail.some((m) => m.agent === id && m.checkAt)) return true;
       if (waiting) {
         if (
+          !waiting.chore &&
           !waiting.media &&
           !waiting.nudged &&
           waiting.t + 4 * hour < t &&
@@ -9217,6 +9458,11 @@ ${[
       p.pressure = Math.min(4, Math.max(-2, p.pressure + n));
     }
     function optionsFor(m) {
+      if (m.chore)
+        return [
+          ["takeChore", "引き受ける"],
+          ["refuseChore", "断る"],
+        ];
       if (m.media)
         return [
           ["mediaSend", "送る"],
@@ -9418,6 +9664,7 @@ ${[
       );
     }
     function deliverReply(m, t, key, text, customText = false) {
+      if (m.chore) return answerChore(m, t, key);
       if (m.media) return answerMedia(m, t, key);
       m.customText = customText;
       m.choice = key;
@@ -9712,13 +9959,17 @@ ${[
         if (m.pin && (!pin || pin.t < m.t)) pin = m;
         let choices =
           m.ask && !m.reply
-            ? (m.media
-                ? ""
-                : '<label>返信文（任意・候補を押すと送信）<input maxlength="100" autocomplete="off" id="custom' +
-                  i +
-                  '" data-draft="' +
-                  esc(m.uid || String(m.t)) +
-                  '"></label>') +
+            ? (m.chore
+                ? "<small>" +
+                  esc(m.chore.label) +
+                  " ・ 無報酬<br>引き受けると、この時間帯のお仕事はできません。</small>"
+                : m.media
+                  ? ""
+                  : '<label>返信文（任意・候補を押すと送信）<input maxlength="100" autocomplete="off" id="custom' +
+                    i +
+                    '" data-draft="' +
+                    esc(m.uid || String(m.t)) +
+                    '"></label>') +
               optionsFor(m)
                 .map(([, x], n) => btn(x, "reply(" + i + "," + n + ")"))
                 .join("")
@@ -9740,7 +9991,8 @@ ${[
               : esc(m.x)) +
             "</div>" +
             choices +
-            (m.media || m.withdrawn || m.removeAt
+            (m.expired ? "<small>受付終了</small>" : "") +
+            (m.chore || m.media || m.withdrawn || m.removeAt
               ? ""
               : btn("↪ 返信", "quoteMessage(" + i + ")", "quoteAction")) +
             (m.eventKind === "monthly"
@@ -10047,6 +10299,9 @@ ${[
       if (page === "check") page = "home";
       preview = slot(t);
       let used = s.used.includes(preview.id);
+      const choreIndex = s.mail.findIndex(
+        (m) => m.chore?.id === preview.id && openQuestion(m) && m.t <= t,
+      );
       return (
         hero(
           "<small>" +
@@ -10086,8 +10341,15 @@ ${[
         (reviewText() ? "<p>" + reviewText() + "</p>" : "") +
         (s.free ? "<p>次の成功報酬は0円</p>" : "") +
         (s.half === s.day ? "<p>本日の報酬は半額</p>" : "") +
+        (choreIndex >= 0
+          ? btn("✉ 雑用の依頼を見る", "go('mail');jump(" + choreIndex + ")")
+          : "") +
         (used
-          ? "<hr>この時間のお仕事は終了しました"
+          ? s.mail.some(
+              (m) => m.chore?.id === preview.id && m.choice === "takeChore",
+            )
+            ? "<hr>この時間は雑用を引き受けました"
+            : "<hr>この時間のお仕事は終了しました"
           : btn("おしごとする　›", "go('check')", "primary") +
             "<small>実行後は取り消せません。報告は60分以内に。</small>") +
         "</section>" +
