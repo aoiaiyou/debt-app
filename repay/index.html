@@ -4884,7 +4884,7 @@ ${[
         q.append("ranges", "'待ち合わせ'!Q1:S501");
         q.append("ranges", "'待ち合わせ'!V1:Y501");
         const oldRoutes = q.toString();
-        q.append("ranges", "'行き先'!A1:J501");
+        q.append("ranges", "'行き先'!A1:K501");
         let response = await getRanges(q);
         let data = await response.json();
         if (
@@ -7513,7 +7513,16 @@ ${[
       }
       return hotels;
     }
+    const publicTags = [
+      "コンビニ",
+      "受付・待合",
+      "ロビー",
+      "飲食店",
+      "お出かけ",
+    ];
     function readPlaces(rows = [], stops = s?.routes?.stops ?? []) {
+      if (rows[0]?.[10] && rows[0][10] !== "抽選タグ")
+        throw Error("行き先のK列の見出しを確認してください。");
       const mapped = rows[0]?.[9] === "対応駅";
       if (rows[0]?.length > 9 && !mapped)
         throw Error("行き先のJ列の見出しを確認してください。");
@@ -7571,7 +7580,20 @@ ${[
           )
             fail("対応駅「" + name + "」と地域が一致しません。");
         }
-        list.push({ age, type, place, airs, time, region, numbers, allowed });
+        const tag = String(row[10] ?? "").trim();
+        if (tag && !publicTags.includes(tag))
+          fail("K列の抽選タグを一覧から選んでください。");
+        list.push({
+          age,
+          type,
+          place,
+          airs,
+          time,
+          region,
+          numbers,
+          allowed,
+          tag,
+        });
       }
       return list;
     }
@@ -7612,47 +7634,65 @@ ${[
         time = late ? "夜間" : "日中";
       const rows = s.routes.list.filter(
         (x) =>
-          (adult ? !generalPlace(x) : generalPlace(x)) &&
-          (x.time === "終日" || x.time === time),
+          (adult || generalPlace(x)) && (x.time === "終日" || x.time === time),
       );
       const pools = ["通常", "遠方"].map((region) => {
         const group = rows.filter(
           (x) => x.region === "共通" || x.region === region,
         );
-        return [...destinations, "公共"].map((type) =>
-          group.filter((x) => x.type === type),
+        const shared = publicTags.map((tag) =>
+          group.filter((x) => generalPlace(x) && x.tag === tag),
         );
+        const privateRows = group.filter((x) => !generalPlace(x));
+        const groups = destinations.map((type) =>
+          privateRows.filter((x) => x.type === type),
+        );
+        // タグなしの旧シートは従来の公共枠を残す。
+        groups.push(
+          group.filter(
+            (x) => x.type === "公共" && (adult ? !generalPlace(x) : !x.tag),
+          ),
+        );
+        return { groups, shared };
       });
       const choices = stations()
         .map((stop) => {
-          const groups = pools[Number(stop.mode === "遠方")].map((group, i) =>
+          const pool = pools[Number(stop.mode === "遠方")];
+          const groups = pool.groups.map((group, i) =>
             i !== 2 && i !== 3
               ? group
-              : group.filter((x) =>
-                  x.allowed?.length
-                    ? x.allowed.includes(stop.name)
-                    : !x.type.endsWith("ホテル"),
-                ),
+              : group.filter((x) => x.allowed?.includes(stop.name)),
           );
+          const shared = pool.shared;
           const weights = stop.weights.map((w, i) =>
-            groups[i].length ? w * (late ? [10, 4, 14, 14, 8][i] : 10) : 0,
+            groups[i].length || shared[i].length
+              ? w * (late ? [10, 4, 14, 14, 8][i] : 10)
+              : 0,
           );
-          return { stop, groups, weights };
+          return { stop, groups, shared, weights };
         })
         .filter((x) => x.groups[5].length || x.weights.some(Boolean));
       if (!choices.length) return null;
-      const { stop, groups, weights } = chooseStation(choices);
+      const { stop, groups, shared, weights } = chooseStation(choices);
       const k =
         groups[5].length && (!weights.some(Boolean) || rand(20) === 0)
           ? 5
           : weightedIndex(weights);
-      const options = groups[k];
+      const options =
+        k !== 5 && shared[k].length && (!groups[k].length || rand(5) === 0)
+          ? shared[k]
+          : groups[k];
+      const isPublic = generalPlace(options[0]);
       const entry =
         s.routes.list[
           draw(
-            "listed" + k + time + (stop.mode === "遠方"),
+            "listed" +
+              (isPublic ? "public" : "adult") +
+              k +
+              time +
+              (stop.mode === "遠方"),
             options.map((x) => s.routes.list.indexOf(x)),
-            k === 5 ? (late ? 8 : 20) : 3,
+            isPublic ? (late ? 8 : 20) : 3,
           )
         ];
       const meet = stationLabel(stop);
