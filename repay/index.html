@@ -4445,13 +4445,74 @@ ${[
       );
     }
 
+    function sheetDate(value) {
+      if (typeof value === "number") {
+        if (!Number.isInteger(value) || value < 1 || value > 2958465) return "";
+        return isoDay(value - 25569);
+      }
+      const text = String(value ?? "")
+        .normalize("NFKC")
+        .trim();
+      const parts =
+        text.match(/^(\d{4})([-/.])(\d{1,2})\2(\d{1,2})$/) ??
+        text.match(/^(\d{4})(年)(\d{1,2})月(\d{1,2})日$/);
+      if (!parts) return "";
+      const iso = [
+        parts[1],
+        parts[3].padStart(2, "0"),
+        parts[4].padStart(2, "0"),
+      ].join("-");
+      return Number.isFinite(Date.parse(iso)) &&
+        new Date(iso).toISOString().startsWith(iso)
+        ? iso
+        : "";
+    }
+    async function recoverEventDates(data, getRanges) {
+      // Only request raw dates when a locale-specific display hides the year or day order.
+      const block =
+        data.valueRanges[Object.keys(bookHeaders).indexOf("学校行事")];
+      const rows = block?.values;
+      if (
+        !rows
+          ?.slice(1)
+          .some(
+            (r) =>
+              r[1] !== "削除" && [r[1], r[2]].some((v) => v && !sheetDate(v)),
+          )
+      )
+        return;
+      const query = new URLSearchParams({
+        ranges: "'学校行事'!A:D",
+        valueRenderOption: "UNFORMATTED_VALUE",
+        dateTimeRenderOption: "SERIAL_NUMBER",
+      });
+      const response = await getRanges(query);
+      if (!response.ok) return;
+      const raw = (await response.json()).valueRanges?.[0]?.values;
+      if (raw?.[0]?.join("|") !== bookHeaders.学校行事.join("|")) return;
+      for (let i = 1; i < rows.length; i++) {
+        const row = rows[i],
+          source = raw[i];
+        if (
+          !source ||
+          source[0] !== row[0] ||
+          source[3] !== row[3] ||
+          row[1] === "削除"
+        )
+          continue;
+        for (const col of [1, 2])
+          if (
+            row[col] &&
+            !sheetDate(row[col]) &&
+            typeof source[col] === "number" &&
+            sheetDate(source[col])
+          )
+            row[col] = sheetDate(source[col]);
+      }
+    }
     function bookConfig(data, current) {
       const f = {},
-        prepared = {},
-        dateOK = (x) =>
-          /^\d{4}-\d\d-\d\d$/.test(x) &&
-          Number.isFinite(Date.parse(x)) &&
-          new Date(x).toISOString().startsWith(x);
+        prepared = {};
       let where = "";
       const check = (valid, why = "入力内容") => {
         if (!valid) throw Error(where + "　" + why + "を確認してください。");
@@ -4485,7 +4546,7 @@ ${[
               check(/^\d+(\.\d{1,2})?$/.test(b) && +b <= 10, "日利");
             else if (Array.isArray(t)) integer(b, ...t);
             else if (t === "date")
-              check(b === "なし" || dateOK(b), "YYYY-MM-DD形式の日付");
+              check(b === "なし" || sheetDate(b), "年月日（例 2026/4/1）");
             else if (t === "time")
               check(/^([01]?\d|2[0-3]):[0-5]\d$/.test(b), "時刻");
             else if (t === "slots") {
@@ -4501,8 +4562,10 @@ ${[
               continue;
             } else check(t.split(" ").includes(b), "選択肢");
             f[key] =
-              t === "date" && b === "なし"
-                ? ""
+              t === "date"
+                ? b === "なし"
+                  ? ""
+                  : sheetDate(b)
                 : t === "time"
                   ? b.padStart(5, "0")
                   : ["tone", "buzz"].includes(key)
@@ -4532,15 +4595,28 @@ ${[
               continue;
             }
             if (key === "plans") {
-              check(
-                dateOK(b) &&
-                  (!c || (dateOK(c) && c >= b)) &&
-                  Object.hasOwn(planComments, d),
-                "期間と種類",
-              );
+              const begin = sheetDate(row[1]),
+                end = c ? sheetDate(row[2]) : begin;
+              if (!begin)
+                throw Error(
+                  where +
+                    "　B列の開始日を年月日で入力してください（例 2026/4/1）。",
+                );
+              if (!end)
+                throw Error(
+                  where +
+                    "　C列の終了日を年月日で入力してください。1日だけなら空欄で大丈夫です。",
+                );
+              if (end < begin)
+                throw Error(where + "　C列の終了日がB列の開始日より前です。");
+              if (!Object.hasOwn(planComments, d))
+                throw Error(
+                  where +
+                    "　D列の種類をプルダウンから選んでください（例 試験期間、夏休み）。",
+                );
               Object.assign(item, {
-                begin: b,
-                end: c || b,
+                begin,
+                end,
                 kind: d,
                 created: item.created ?? now(),
               });
@@ -4909,6 +4985,7 @@ ${[
               : "シートのURLとログイン中のアカウント、読み取り許可を確認してください。",
           );
         }
+        await recoverEventDates(data, getRanges);
         const groups = sheetGroups(data);
         if (
           !field.isConnected ||
