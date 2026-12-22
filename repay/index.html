@@ -5081,7 +5081,9 @@ ${[
               field.readOnly = !!book[field.name];
               if (field.readOnly) field.value = book[field.name];
             }
-          status.textContent = "設定を読み込みました。申込書をご確認ください。";
+          status.textContent =
+            "設定を読み込みました。申込書をご確認ください。" +
+            placeNotice(book.routes?.list);
           return;
         }
         const next = structuredClone(s);
@@ -5100,7 +5102,8 @@ ${[
           (changes
             ? "表示文言を読み込みました。"
             : "表示文言のタブがないため、現在の文言を維持しました。") +
-          (tags ? "追加タグ " + Object.keys(tags).length + "件。" : "");
+          (tags ? "追加タグ " + Object.keys(tags).length + "件。" : "") +
+          placeNotice(book.routes?.list);
       } catch (e) {
         status.textContent = e.code
           ? "Googleの許可を確認できませんでした。"
@@ -7539,8 +7542,6 @@ ${[
           airs.some((x) => !x || x.length > 400)
         )
           fail("区分・行き先・雰囲気を確認してください。");
-        if (age === "全年齢" && (type !== "公共" || raw))
-          fail("全年齢は公共の場所に限ります。部屋番号は空欄にしてください。");
         if (
           !["日中", "夜間", "終日"].includes(time) ||
           !["通常", "遠方", "共通"].includes(region)
@@ -7572,14 +7573,36 @@ ${[
         }
         list.push({ age, type, place, airs, time, region, numbers, allowed });
       }
-      for (const t of ["日中", "夜間"])
-        if (
-          !list.some(
-            (x) => x.age === "全年齢" && (x.time === t || x.time === "終日"),
-          )
-        )
-          throw Error("行き先に" + t + "の全年齢候補を残してください。");
       return list;
+    }
+    function generalPlace(entry) {
+      return (
+        entry.age === "全年齢" && entry.type === "公共" && !entry.numbers.length
+      );
+    }
+    function placeNotice(list) {
+      if (!list) return "";
+      const restricted = list.filter(
+        (x) => x.age === "全年齢" && !generalPlace(x),
+      ).length;
+      const missing = ["日中", "夜間"].filter(
+        (t) =>
+          !list.some(
+            (x) => generalPlace(x) && (x.time === t || x.time === "終日"),
+          ),
+      );
+      return (
+        (restricted
+          ? " 「全年齢」のうち、公共以外または部屋番号付きの" +
+            restricted +
+            "件は成人設定でのみ使います。"
+          : "") +
+        (missing.length
+          ? " " +
+            missing.join("・") +
+            "の全年齢候補には標準の公共の場所を使います。"
+          : "")
+      );
     }
     function availableMeeting(m) {
       return !m.ride || m.ride.age === "全年齢" || routeEligible();
@@ -7589,9 +7612,7 @@ ${[
         time = late ? "夜間" : "日中";
       const rows = s.routes.list.filter(
         (x) =>
-          (adult
-            ? x.age === "成人" && x.type !== "公共"
-            : x.age === "全年齢" && x.type === "公共") &&
+          (adult ? !generalPlace(x) : generalPlace(x)) &&
           (x.time === "終日" || x.time === time),
       );
       const pools = ["通常", "遠方"].map((region) => {
@@ -7621,7 +7642,10 @@ ${[
         .filter((x) => x.groups[5].length || x.weights.some(Boolean));
       if (!choices.length) return null;
       const { stop, groups, weights } = chooseStation(choices);
-      const k = adult ? weightedIndex(weights) : 5;
+      const k =
+        groups[5].length && (!weights.some(Boolean) || rand(20) === 0)
+          ? 5
+          : weightedIndex(weights);
       const options = groups[k];
       const entry =
         s.routes.list[
@@ -7632,7 +7656,8 @@ ${[
           )
         ];
       const meet = stationLabel(stop);
-      const { place, age, airs, numbers } = entry;
+      const { place, airs, numbers } = entry;
+      const age = generalPlace(entry) ? "全年齢" : "成人";
       const suffix = numbers.length
         ? "　" +
           draw("number" + s.routes.list.indexOf(entry), numbers, 4) +
@@ -7735,7 +7760,8 @@ ${[
         save();
         return s.meeting;
       }
-      const places = groupRows(late ? "待ち合わせ・夜間" : "待ち合わせ・日中");
+      const key = late ? "待ち合わせ・夜間" : "待ち合わせ・日中";
+      const places = s.routes?.list ? standards()[key] : groupRows(key);
       const sites = places.map((_, i) => i + (late ? 32 : 0));
       const index = draw(
         late ? "overnightSite" : "meetingSite",
