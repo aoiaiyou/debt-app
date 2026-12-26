@@ -6198,12 +6198,74 @@ ${[
             : "") +
           '<p class="copy">' +
           esc(r.text) +
-          '</p><form onsubmit="sendReflection(event)"><label>句読点も含め、同じ文章を入力してください。<textarea rows="6" name="copy" autocomplete="off" spellcheck="false" required></textarea></label><p role="alert"></p><button class="primary">送信する</button></form>',
+          '</p><form onsubmit="sendReflection(event)"><label>句読点も含め、同じ文章を入力してください。<textarea rows="6" name="copy" autocomplete="off" spellcheck="false" required></textarea></label><p role="alert"></p><button class="primary">送信する</button></form>' +
+          btn("諦める", "giveUpReflection()"),
       );
+    }
+    function giveUpReflection() {
+      const r = s?.reflection;
+      if (!r || !s.bal || s.job || pending || paused || gate.open) return;
+      if (
+        !askConfirmation(
+          "反省文の提出を諦めますか？\n罰金、オプションの解禁、大切なものの半額処分、雑用、画像・動画の要求のうち、どれか一つが決まります。確定後は取り消せません。",
+        )
+      )
+        return;
+      const t = now();
+      if (D(t) !== s.day) {
+        advance(t);
+        save();
+        render();
+        return;
+      }
+      const id = activeStaff(),
+        who = senderFor(id);
+      const options = s.options.filter(availableOption),
+        items = s.items.filter(canSell);
+      const choices = ["fine"];
+      if (options.length) choices.push("option");
+      if (items.length) choices.push("item");
+      if (canOfferChore(t)) choices.push("chore");
+      if (canOfferMedia(id, t)) choices.push("media");
+      const kind = draw("reflectionPenalty", choices, 1);
+      if (kind === "option") {
+        activateOption(pick(options), "反省文の未提出", t);
+      } else if (kind === "item") {
+        const item = pick(items),
+          amount = Math.min(s.bal, Math.floor(item.n / 2));
+        item.lost = true;
+        pay(amount, "反省文の未提出・強制処分 " + item.x, t);
+        const custom = itemText(item, ["処分済み"], t);
+        msg(
+          (custom || "「" + item.x + "」は半値で処分した。") +
+            " " +
+            yen(amount) +
+            "を返済に充てた。",
+          t,
+          false,
+          who,
+          true,
+          0,
+        );
+        if (custom) s.mail[0].customLine = true;
+      } else if (kind === "chore") {
+        offerChore(t, true);
+      } else if (kind === "media") {
+        offerMedia(id, t, true);
+      } else {
+        fine(t, "reflection", who);
+      }
+      Object.assign(s.mail[0], {
+        context: isoDay(r.day) + "の反省文・未提出",
+        reflectionPenalty: kind,
+      });
+      delete s.reflection;
+      save();
+      go(s.bal ? "mail" : "home");
     }
     function sendReflection(e) {
       e.preventDefault();
-      if (pending || paused) return;
+      if (pending || paused || !s?.reflection) return;
       const f = e.target,
         r = s.reflection;
       if (f.elements.copy.value !== r.text) {
@@ -6668,6 +6730,7 @@ ${[
     }
     function fine(t, reason, who = sender()) {
       const rules = {
+        reflection: ["反省文の未提出", s.base, [5, 10, 15, 20, 25]],
         failure: ["失敗", s.base, [5, 10, 15, 20, 25]],
         timeout: ["時間切れ", s.base, [20, 25, 30, 35, 40]],
         contact: ["定時連絡の遅れ", s.base, [3, 5, 7, 9, 11]],
@@ -6693,7 +6756,7 @@ ${[
         false,
         who,
         true,
-        3000 + rand(3000),
+        reason === "reflection" ? 0 : 3000 + rand(3000),
       );
       attachDeal("fine", n);
     }
@@ -9738,13 +9801,12 @@ ${[
       const n = Math.max(0, Math.ceil(ms / 1000));
       return Math.floor(n / 60) + "分 " + (n % 60) + "秒";
     }
-    function offerChore(t) {
+    function canOfferChore(t) {
       const current = slot(t),
         pool = s.chores ?? choreDefaults;
       if (
         !s.bal ||
         s.job ||
-        s.reflection ||
         !pool.length ||
         D(t) !== s.day ||
         s.used.includes(current.id) ||
@@ -9753,13 +9815,20 @@ ${[
         )
       )
         return false;
+      const today = s.mail.filter((m) => m.chore && D(m.t) === D(t));
+      return (
+        !today.length || (today.length === 1 && today[0].chore.allowSecond)
+      );
+    }
+    function offerChore(t, penalty = false) {
+      if ((s.reflection && !penalty) || !canOfferChore(t)) return false;
       const id = activeStaff(),
         p = s.people[id],
-        kind = p.kind;
-      const today = s.mail.filter((m) => m.chore && D(m.t) === D(t));
-      if (today.length >= 2 || (today.length && !today[0].chore.allowSecond))
+        kind = p.kind,
+        current = slot(t),
+        pool = s.chores ?? choreDefaults;
+      if (!penalty && rand(100) >= choreChances[kind] + mood(p, t))
         return false;
-      if (rand(100) >= choreChances[kind] + mood(p, t)) return false;
       const task = draw("chores", pool, 8);
       const texts = s.choreCommands?.find((x) => x.task === task)?.texts;
       const line = texts?.[kind] || texts?.共通;
@@ -9786,7 +9855,8 @@ ${[
           task,
           kind,
           due: t + choreMinutes(kind, mood(p, t)) * 60000,
-          allowSecond: !today.length && rand(100) < 5,
+          allowSecond:
+            !s.mail.some((m) => m.chore && D(m.t) === D(t)) && rand(100) < 5,
         },
         agent: id,
         recalled: true,
@@ -9869,17 +9939,23 @@ ${[
         form.querySelector("[role=alert]").textContent = error.message;
       }
     }
-    function offerMedia(id, t) {
+    function canOfferMedia(id, t) {
+      const p = s.people[id];
+      return (
+        !!mediaStyles[p.kind] &&
+        (s.mediaLabels ?? mediaDefaults).length > 0 &&
+        p.mediaDay !== D(t) &&
+        !s.mail.some((m) => m.media && openQuestion(m))
+      );
+    }
+    function offerMedia(id, t, penalty = false) {
       const p = s.people[id],
         kind = p.kind,
         style = mediaStyles[kind],
         labels = s.mediaLabels ?? mediaDefaults;
       if (
-        !style ||
-        !labels.length ||
-        p.mediaDay === D(t) ||
-        s.mail.some((m) => m.media && openQuestion(m)) ||
-        rand(100) >= style[0] + mood(p, t) * 2
+        !canOfferMedia(id, t) ||
+        (!penalty && rand(100) >= style[0] + mood(p, t) * 2)
       )
         return false;
       const label = draw("media-" + id, labels, 6);
@@ -9889,7 +9965,7 @@ ${[
         true,
         senderFor(id),
         false,
-        1800 + rand(4500),
+        penalty ? 0 : 1800 + rand(4500),
         true,
       );
       Object.assign(s.mail[0], {
