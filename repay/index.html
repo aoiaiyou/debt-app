@@ -7659,8 +7659,6 @@ ${[
         const allowed = selected
           ? [...new Set(selected.split(/[|｜]/).map((x) => x.trim()))]
           : [];
-        if (allowed.length && !type.endsWith("ホテル"))
-          fail("対応駅はホテルの行だけに入力してください。");
         if (mapped && type.endsWith("ホテル") && !allowed.length)
           fail("J列に対応駅を入力してください。");
         for (const name of allowed) {
@@ -7772,12 +7770,14 @@ ${[
       const choices = stations()
         .map((stop) => {
           const pool = pools[Number(stop.mode === "遠方")];
-          const groups = pool.groups.map((group, i) =>
-            i !== 2 && i !== 3
-              ? group
-              : group.filter((x) => x.allowed?.includes(stop.name)),
-          );
-          const shared = pool.shared;
+          const atStation = (group) =>
+            group.filter((x) =>
+              x.allowed?.length
+                ? x.allowed.includes(stop.name)
+                : !x.type.endsWith("ホテル"),
+            );
+          const groups = pool.groups.map(atStation);
+          const shared = pool.shared.map(atStation);
           const weights = stop.weights.map((w, i) =>
             groups[i].length || shared[i].length
               ? w * (late ? [10, 4, 14, 14, 8][i] : 10)
@@ -11093,7 +11093,7 @@ ${[
           box(
             "<h2>今の時間帯に選べる行き先がありません</h2><p>" +
               (s.routes?.list?.length
-                ? "「行き先」の対象年齢・区分・時間帯・地域と、「待ち合わせ」の駅や重みを確認してね。"
+                ? "「行き先」の対象年齢・区分・時間帯・地域・対応駅と、「待ち合わせ」の駅や重みを確認してね。"
                 : "スプレッドシートの「行き先」に候補を登録して、読み込んでね。") +
               "</p><p>この時間帯はまだ使っていません。</p>" +
               btn("シートの管理", "sectionFor('csv')", "primary"),
