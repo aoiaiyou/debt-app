@@ -1950,6 +1950,10 @@
           );
         } finally {
           ui("syncButton").disabled = pending;
+          if (navWaiting && !pending) {
+            navWaiting = false;
+            restoreView();
+          }
         }
       });
     }
@@ -1968,7 +1972,86 @@
         showAlert("保存できません。再読み込みすると変更が失われます。");
       }
     }
-    function go(p) {
+    // 履歴には画面の位置だけを記録。ゲームの状態や入力内容は復元しない。
+    const navSession = crypto.randomUUID?.() ?? String(performance.timeOrigin);
+    const navStack = [{ page: "home", top: 0 }];
+    let navIndex = 0;
+    const navState = () => ({ repay: navSession, index: navIndex });
+    history.replaceState(navState(), "");
+    history.scrollRestoration = "manual";
+    function rememberView() {
+      const entry = navStack[navIndex];
+      entry.top = scrollY;
+      entry.thread = document.querySelector(".thread")?.scrollTop;
+      if (page === "reports") entry.month = selectedMonth;
+    }
+    function recordView(p) {
+      rememberView();
+      const current = navStack[navIndex];
+      if (
+        current.page === p &&
+        (p !== "preferences" || current.category === category)
+      )
+        return;
+      const parent =
+        p === "home"
+          ? 0
+          : p === "settings"
+            ? navStack
+                .slice(0, navIndex)
+                .findLastIndex((x) => x.page === "settings")
+            : -1;
+      if (parent >= 0) {
+        navStack[parent].top = 0;
+        history.go(parent - navIndex);
+        return;
+      }
+      navStack.splice(++navIndex, Infinity, {
+        page: p,
+        category: p === "preferences" ? category : "",
+        top: 0,
+      });
+      history.pushState(navState(), "");
+    }
+    addEventListener("popstate", ({ state }) => {
+      if (state?.repay !== navSession || !navStack[state.index]) return;
+      if (page === navStack[navIndex].page) rememberView();
+      navIndex = state.index;
+      if (pending) navWaiting = true;
+      else restoreView();
+    });
+    let navWaiting = false;
+    function restoreView() {
+      if (pending || paused || gate.open) return;
+      const entry = navStack[navIndex];
+      if (!s?.bal || s.job || s.reflection) {
+        page = "home";
+        return;
+      }
+      if (
+        page === entry.page &&
+        (page !== "preferences" || category === entry.category)
+      )
+        return;
+      let target = entry.page;
+      if (target === "preferences") category = entry.category;
+      if (target === "reports" && entry.month) selectedMonth = entry.month;
+      if (
+        target === "check" &&
+        (!s.meeting ||
+          s.meeting.id !== slot(now()).id ||
+          !availableMeeting(s.meeting) ||
+          s.used.includes(s.meeting.id))
+      )
+        target = "home";
+      go(target, true);
+      if (target === entry.page) {
+        scrollTo(0, entry.top);
+        const thread = document.querySelector(".thread");
+        if (thread && entry.thread != null) thread.scrollTop = entry.thread;
+      }
+    }
+    function go(p, restoring = false) {
       if (p === "check" && s?.bal && !s.job && !s.reflection) {
         preview = slot(now());
         if (!s.used.includes(preview.id)) meetingFor(preview.id);
@@ -1978,6 +2061,7 @@
         quoteId = null;
         letterIntent = "";
       }
+      if (!restoring) recordView(p);
       page = p;
       render();
       scrollTo(0, 0);
@@ -4870,6 +4954,7 @@ ${[
               "/values:batchGet?" +
               query,
             {
+              cache: "no-store",
               headers: { Authorization: "Bearer " + token },
               signal: AbortSignal.timeout(30000),
             },
@@ -7624,7 +7709,12 @@ ${[
       return (
         " 行き先を" +
         list.length +
-        "件に更新しました。" +
+        "件に更新しました（うち全年齢の公共 " +
+        list.filter(generalPlace).length +
+        "件）。" +
+        (s?.meeting?.id === slot(now()).id
+          ? " 確認済みの待ち合わせは次の時間帯まで変わりません。"
+          : "") +
         (restricted
           ? " 「全年齢」のうち、公共以外または部屋番号付きの" +
             restricted +
@@ -7633,7 +7723,7 @@ ${[
         (missing.length
           ? " " +
             missing.join("・") +
-            "の全年齢候補には標準の公共の場所を使います。"
+            "は全年齢の公共候補がないため、アプリ内蔵の公共の場所を使います。"
           : "")
       );
     }
